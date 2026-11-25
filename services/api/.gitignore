@@ -1,0 +1,3 @@
+.source-writer.py
+finalize_*.py
+.pytest-tmp-*/

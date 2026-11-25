@@ -1,0 +1,1 @@
+{"name":"safari-os","version":"1.0.0","private":true,"scripts":{"dev:web":"npm --prefix apps/web run dev","build":"npm --prefix apps/web run build","typecheck":"npm --prefix apps/web run typecheck","lint":"npm --prefix apps/web run lint","test:web":"npm --prefix apps/web test","test:e2e":"npm --prefix tests/e2e test"}}

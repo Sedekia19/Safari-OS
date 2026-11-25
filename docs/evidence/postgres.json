@@ -1,0 +1,36 @@
+{
+  "result": "PASS",
+  "postgres_port": 55433,
+  "api_port": 8069,
+  "no_existing_database_used": true,
+  "version": "PostgreSQL 18.3 on x86_64-windows, compiled by msvc-19.44.35225, 64-bit",
+  "migrations_applied_twice": [
+    1,
+    2,
+    3
+  ],
+  "rls_enabled_domain_tables": 30,
+  "monetary_columns_bigint": 7,
+  "unprivileged_direct_access": "denied",
+  "http_recovery": {
+    "result": "PASS",
+    "remaining_minor": 2700,
+    "currency": "USD",
+    "duplicate_cancellation": "idempotent",
+    "downstream_activities_checked": 2,
+    "confirmation_requires_provider": true
+  },
+  "concurrent_request_statuses": [
+    200,
+    409
+  ],
+  "confirmed_for_capacity_one": 1,
+  "capacity_test_scope": "One API worker, two simultaneous HTTP requests; row locks plus in-process serialization. Multi-replica safety is not claimed.",
+  "telecom_mode": "local",
+  "real_money_moved": false,
+  "owned_api_stopped": true,
+  "owned_database_stopped": true,
+  "temporary_password_file_removed": true,
+  "source_script": "services/api/tests/postgres_verify.py",
+  "verification_date": "2026-11-25"
+}
