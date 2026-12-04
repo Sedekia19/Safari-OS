@@ -1,0 +1,46 @@
+[
+  {
+    "key": "hotel-zanzibar",
+    "category": "hotel",
+    "src": "/photos/hotel-zanzibar.jpg",
+    "source": "https://www.pexels.com/photo/a-swimming-pool-between-buildings-11363037/",
+    "author": "Picas Joe",
+    "alt": "Elegant Moroccan-style hotel courtyard with pool and intricate arches, captured during twilight.",
+    "license": "Pexels License",
+    "licenseUrl": "https://www.pexels.com/license/",
+    "download": "https://images.pexels.com/photos/11363037/pexels-photo-11363037.jpeg?auto=compress&cs=tinysrgb&w=1000"
+  },
+  {
+    "key": "hotel-moshi",
+    "category": "hotel",
+    "src": "/photos/hotel-moshi.jpg",
+    "source": "https://www.pexels.com/photo/charming-cottage-with-lush-garden-setting-36942628/",
+    "author": "Huỳnh Như Mavi",
+    "alt": "Cozy cottage nestled in a verdant garden with a serene outdoor seating area.",
+    "license": "Pexels License",
+    "licenseUrl": "https://www.pexels.com/license/",
+    "download": "https://images.pexels.com/photos/36942628/pexels-photo-36942628.jpeg?auto=compress&cs=tinysrgb&w=1000"
+  },
+  {
+    "key": "hotel-arusha",
+    "category": "hotel",
+    "src": "/photos/hotel-arusha.jpg",
+    "source": "https://www.pexels.com/photo/modern-cottage-in-tropical-countryside-6130042/",
+    "author": "Quang Nguyen Vinh",
+    "alt": "Charming rustic villa with a garden terrace surrounded by lush greenery.",
+    "license": "Pexels License",
+    "licenseUrl": "https://www.pexels.com/license/",
+    "download": "https://images.pexels.com/photos/6130042/pexels-photo-6130042.jpeg?auto=compress&cs=tinysrgb&w=1000"
+  },
+  {
+    "key": "hotel-dar",
+    "category": "hotel",
+    "src": "/photos/hotel-dar.jpg",
+    "source": "https://www.pexels.com/photo/swimming-pool-in-building-15937731/",
+    "author": "Mia Dalisay",
+    "alt": "Elegant courtyard with a swimming pool and lush plants in a modern hotel setting.",
+    "license": "Pexels License",
+    "licenseUrl": "https://www.pexels.com/license/",
+    "download": "https://images.pexels.com/photos/15937731/pexels-photo-15937731.jpeg?auto=compress&cs=tinysrgb&w=1000"
+  }
+]

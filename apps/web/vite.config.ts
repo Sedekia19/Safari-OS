@@ -20,6 +20,16 @@ function offlineShell() {
         "/",
         "/icon.svg",
         "/manifest.webmanifest",
+        "/zanzibar-hero.jpg",
+        "/arusha-meru.jpg",
+        "/moshi-kilimanjaro.jpg",
+        "/stone-town-waterfront.jpg",
+        "/dar-skyline.jpg",
+        "/sample-double-room.jpg",
+        "/sample-twin-room.jpg",
+        "/sample-homestay-room.jpg",
+        "/sample-shared-apartment.jpg",
+        ...readdirSync(resolve("public/photos")).filter(f=>/\.jpg$/.test(f)).map(f=>"/photos/"+f),
         ...readdirSync(resolve(dist, "assets"))
           .filter((f) => /\.(js|css|woff2?)$/.test(f))
           .map((f) => "/assets/" + f),

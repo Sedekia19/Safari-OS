@@ -4,7 +4,7 @@ The running FastAPI service exposes interactive OpenAPI documentation at `http:/
 
 ## Identity and access
 
-`GET /api/health` is unauthenticated. `POST /api/auth/demo` accepts a demonstration role (`traveler`, `provider`, or `ops`) and optional `provider_id`, and returns a short-lived bearer `token`. Demo login is deliberately disabled outside demo mode. With both public frontend Supabase variables configured, the browser signs in through Supabase and keeps its access/refresh session in memory. Production validates configured Supabase JWTs and requires enrolled database memberships; the demo identity selector is never a production role grant.
+`GET /api/health` is unauthenticated. The default local mode requires email/password registration or sign-in and an HttpOnly session cookie. Public enrollment always creates a traveler. Operations and provider accounts require administrator provisioning. See [authentication](authentication.md) for endpoints, roles, sessions, and optional Supabase configuration.
 
 Authenticated requests send `Authorization: Bearer TOKEN`. Traveler records are owner-scoped, providers are limited to their assigned booking information, and operations reads are organization-scoped. Keep tokens out of URLs and screenshots.
 
@@ -27,13 +27,10 @@ Mutation responses normally include `state`; clients should refresh their own ro
 
 `POST /api/demo/sms` requires operations demo identity and accepts `{ "provider_id": "UUID", "text": "YES SF-REFERENCE", "event_id": "unique-event-id" }`. Its `telecom_simulated` result is true: this is a local event mechanism, not proof of an external SMS exchange. The same sender checks, parser, state machine and recovery engine serve actual callbacks.
 
-`POST /api/demo/ussd` accepts a provider ID, unique `session_id`, and cumulative `text`; it returns a labeled local USSD response. Real callback routes are:
 
 - `/api/webhooks/africastalking/sms`
 - `/api/webhooks/africastalking/delivery`
-- `/api/webhooks/africastalking/ussd`
 
-Callbacks require the configured shared secret using `X-Webhook-Secret` or dashboard URL `?key=...`. USSD additionally requires a configured matching service code. Inbound SMS IDs are idempotent and bound to payload fingerprints; reusing an ID with changed content fails. Sender assignment and current state are checked before a transition. See [the integration guide](africas-talking.md) for official field contracts and provisioning.
 
 ## Supporting routes
 
@@ -66,3 +63,12 @@ Amounts are integer minor currency units: `10000` USD minor units means USD 100.
 Expected errors include 401 for missing/expired identity, 403/404 for unauthorized or inaccessible records, 409 for conflicts/invalid transitions, 422 for invalid constraints or input, 429 for rate limits, and 503 for unavailable configuration. FastAPI field validation may return a structured `detail` array; domain failures contain a readable `detail`. Display the error and retain authoritative state.
 
 Use request/ingress idempotency keys. Do not blindly retry an ambiguous external SMS send: an `UNKNOWN` delivery state needs reconciliation with gateway records. A cancellation never implies a refund, and a recorded demo payment never implies money movement.
+
+## Optional live trip tracking
+
+- `POST /api/safety/location/start`: traveler only, `{ "authorized": true, "share_with_operations": true }`. The optional flag defaults to false for legacy assistance-only clients. Returns a new `sharing_id` lease; starting does not expose a position before a fresh GPS fix is received.
+- `POST /api/safety/location`: sends that lease, `consent: true`, latitude/longitude, `accuracy_m` and timezone-aware `captured_at`. Old or invalid fixes are rejected, and out-of-order fixes cannot move the last received position backwards.
+- `POST /api/safety/location/stop`: `{ "authorized": true }` clears the fix and consent lease. Logout also clears them. A late upload with the previous lease is rejected.
+- `GET /api/safety/tracking`: operations/superadmin only; returns fresh, explicitly enrolled travelers from that operator's organization, with names, IDs and latest-fix coordinates/accuracy/timestamps. It excludes assistance-only, stopped and expired locations. `refresh_seconds` is 5; responses are not cached. Travelers and providers receive 403, and unauthenticated requests receive 401.
+
+Migration 6 adds a false-by-default trip-tracking consent flag without changing previous consent. No route history is persisted. GPS acquisition is initiated by a user action, and website tracking needs browser permission, location services, connectivity and an active website.

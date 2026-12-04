@@ -14,6 +14,9 @@ def dispatch_once():
     # Serialize local SQLite writers; PostgreSQL additionally uses row locks.
     with WRITE_LOCK:
         with SessionLocal() as db:
+            from .hospitality import queue_due_reminders
+            queue_due_reminders(db)
+            db.commit()
             msg=db.scalar(select(Communication).where(Communication.direction=='outbound',Communication.status=='QUEUED').order_by(Communication.created_at).with_for_update(skip_locked=True).limit(1))
             if not msg:return False
             msg.status='SENDING';db.commit()

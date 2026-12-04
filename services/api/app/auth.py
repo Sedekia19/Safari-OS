@@ -10,7 +10,7 @@ from .seed import DEMO_TRAVELER,DEMO_OPS
 _jwks = None
 
 def demo_token(db,role,provider_id=None):
-    if not settings.demo_mode or settings.app_env=='production':
+    if settings.auth_mode!='demo' or not settings.demo_mode or settings.app_env=='production':
         raise HTTPException(403,'Demonstration sign-in is disabled')
     if role=='traveler':
         user=db.get(User,DEMO_TRAVELER)
@@ -29,8 +29,11 @@ def demo_token(db,role,provider_id=None):
 
 def authenticate(db,token):
     global _jwks
+    if settings.auth_mode=='local':
+        from .accounts import local_identity
+        return local_identity(db,token)
     try:
-        if settings.demo_mode:
+        if settings.auth_mode=='demo' and settings.demo_mode:
             claims=jwt.decode(token,settings.auth_secret,algorithms=['HS256'],audience='safari-os',issuer='safari-os-demo')
         else:
             if not settings.supabase_url:

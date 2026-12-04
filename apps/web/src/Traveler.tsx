@@ -34,6 +34,7 @@ import {
 } from "./components";
 import JourneyMap from "./JourneyMap";
 import { money, time, defaultPrompt, destinationImages } from "./lib";
+import { useLocale } from "./Locale";
 export interface TravelerProps {
   api: Safari;
   journey?: Journey;
@@ -56,6 +57,7 @@ export default function Traveler({
   navigate,
   setSelected,
 }: TravelerProps & { page: Page }) {
+  const { t } = useLocale();
   const { state } = api,
     rs = state.recoveries.filter((r) => r.journey_id === j?.id),
     active = rs.find(
@@ -388,6 +390,7 @@ export default function Traveler({
               id={j.id}
               change={setSelected}
             />
+            <div className="hub-actions journey-next-actions"><Button secondary onClick={() => navigate("payments")}>{t("Payments & receipts", "Malipo na risiti")}</Button><Button secondary onClick={() => navigate("explore")}>{t("Find another experience", "Tafuta huduma nyingine")}</Button></div>
             {active && <RecoveryCard recovery={active} journey={j} api={api} />}
             <div className="journey-layout">
               <section className="card">

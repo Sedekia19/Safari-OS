@@ -57,12 +57,17 @@ def recovery_dict(db,r):
 def impact_summary(db,journey_ids):
     impacts=list(db.scalars(select(Impact).where(Impact.journey_id.in_(journey_ids)))) if journey_ids else []
     totals={};local={};community={}
+    net_records=[]
     for i in impacts:
-        totals[i.currency]=totals.get(i.currency,0)+i.amount_minor
+        refunded=sum(r.amount_minor for r in rows(db,Refund,payment_id=i.payment_id) if r.status=='CONFIRMED')
+        amount=max(0,i.amount_minor-refunded)
+        if not amount:continue
+        net_records.append({**base_dict(i),'amount_minor':amount})
+        totals[i.currency]=totals.get(i.currency,0)+amount
         p=db.get(Provider,i.provider_id)
-        if p.category in {'culture','food'}: local[i.currency]=local.get(i.currency,0)+i.amount_minor
-        if p.community_owned: community[i.currency]=community.get(i.currency,0)+i.amount_minor
-    return {'businesses_supported':len({i.provider_id for i in impacts}),'recorded_spending':totals,'local_guide_and_food_spending':local,'community_owned_spending':community,'records':[base_dict(i) for i in impacts],'is_demo':all(i.is_demo for i in impacts),'explanation':'Only explicitly recorded ledger transactions are counted. Demo records are fictional spending; no conservation, carbon or employment outcomes are inferred.'}
+        if p.category in {'culture','food'}: local[i.currency]=local.get(i.currency,0)+amount
+        if p.community_owned: community[i.currency]=community.get(i.currency,0)+amount
+    return {'businesses_supported':len({i['provider_id'] for i in net_records}),'recorded_spending':totals,'local_guide_and_food_spending':local,'community_owned_spending':community,'records':net_records,'is_demo':all(i.is_demo for i in impacts),'explanation':'Recorded ledger transactions minus confirmed refunds. Demo records are fictional spending; no conservation, carbon or employment outcomes are inferred.'}
 
 
 def snapshot(db,user):
@@ -97,6 +102,7 @@ def snapshot(db,user):
       'events':[base_dict(e) for e in events],
       'communications':[{k:v for k,v in base_dict(c).items() if k!='recipient' or user.role in {'ops','superadmin','provider'}} for c in comm],
       'payments':[base_dict(p) for p in payments],
+      'refunds':[base_dict(r) for p in payments for r in rows(db,Refund,payment_id=p.id)],
       'impact':imp,
       'metrics':{'active_journeys':sum(j.status not in {'COMPLETED','CANCELED'} for j in js),'pending_bookings':sum(b.status=='PENDING_PROVIDER' for b in all_b),'confirmed_bookings':sum(b.status=='CONFIRMED' for b in all_b),'active_disruptions':sum(r.status!='RECOVERED' for r in rec),'recovered_journeys':len({r.journey_id for r in recovered}),'average_recovery_seconds':round(sum(times)/len(times),1) if times else None,'provider_response_seconds':round(sum(response_times)/len(response_times),1) if response_times else None,'recorded_revenue':imp.get('recorded_spending',{}),'provider_count':len(providers)},
       'integrations':{'sms':{'mode':settings.at_mode,'configured':bool(settings.at_api_key and settings.at_username),'status':'Local demo only · no network messages' if settings.at_mode=='local' else 'Configured' if settings.at_api_key and settings.at_username else 'Credentials required'},'ai':{'mode':'llm' if settings.llm_api_key and settings.llm_model else 'rules','configured':bool(settings.llm_api_key and settings.llm_model)},'payments':{'mode':'demo','configured':False},'maps':{'mode':'straight-line','routing_configured':False},'database':{'dialect':db.bind.dialect.name}},

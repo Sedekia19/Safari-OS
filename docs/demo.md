@@ -1,40 +1,27 @@
-# Hackathon demonstration runbook
+# Authenticated demonstration runbook
 
-## Preparation
+Start the API and web app using the README. Open http://localhost:5174 and create a traveler account. Registration and sign-in are required; opening an operations URL does not grant operations access. USSD has been removed. SMS remains available, and local SMS records are clearly labeled as simulated transport.
 
-Start API and frontend using the README. Check `/api/health`. Open `/demo` on a desktop-sized screen: development `http://localhost:5174/demo`, compiled preview `http://localhost:4173/demo`, or Docker `http://localhost:3000/demo`. Its three panels represent Traveler, Provider, and Command, connected to one database. Keep the browser online for live mutations. No extra devices are required.
+For room photos, apartment sharing, destination discovery, safety, guest services and workforce features, follow the [hospitality demonstration](hospitality-demo.md).
 
-Select the correct communication mode deliberately. In local mode, explain that SMS transport is being simulated and the backend booking/recovery operations are real persisted application work. In sandbox mode, keep the official simulator open, use only configured consented numbers, and verify callbacks before presenting. A local panel is never proof of real telecom delivery.
+## Prepare the accounts
 
-## Walkthrough
+Use the backend console instructions in [authentication](authentication.md) to provision an operations account and the provider accounts needed for the demonstration. Use separate browser profiles for traveler, provider and operations, or sign out between accounts. There are no default passwords and no public operations registration.
 
-| Step | Action | Expected evidence |
-| --- | --- | --- |
-| Plan | Request a six-hour Zanzibar trip with $100, culture, food, and sunset | Persisted itinerary, database-backed providers, validated costs and time |
-| Request | Explicitly authorize bookings | Pending booking references and communication events |
-| Accept | Assigned provider sends `YES <reference>` | That booking transitions to confirmed; other pending requests remain pending |
-| Disrupt | Same provider sends `CANCEL <reference>` | Cancellation event, dependency chain, disruption and recovery record |
-| Evaluate | Inspect proposed alternatives | Hard-constraint validation, remaining budget/time, explanation |
-| Approve | Traveler approves one eligible replacement | New pending request; no premature confirmation |
-| Recover | Replacement provider sends `YES <new-reference>` | Confirmed replacement, updated itinerary/budget, recovered event |
-| Include | Explain basic-phone workflow | The same command parser and domain transitions serve web/demo/telecom ingress |
-| Impact | Inspect recorded spending | Counts and amounts derive from actual records, including an honest zero |
+## Present the workflow
 
-Use the displayed reference. Do not hardcode `2041`; each journey has its own references. If requests are sent to multiple providers, each needs its own acceptance. For recovery, select the new assigned provider before replying. The original provider cannot confirm another provider's request.
+1. As the traveler, switch EN / SW to show the translated booking and sign-in controls. Open **Plan a trip** and select Zanzibar, tomorrow, one guest, USD 100, six hours from noon, culture, food and sunset.
+2. Generate the itinerary, review its cost and schedule, and explicitly authorize booking requests. Each reservation remains pending until the assigned provider accepts.
+3. Sign in as each assigned provider in the Partner workspace and accept its request. Alternatively, an authenticated operator can submit the labeled local SMS event using the displayed reference; this does not demonstrate network delivery.
+4. Return to the traveler account. In **Payments & receipts**, authorize fictional ledger records and record a 30% demo deposit against the guide booking. Download its demonstration JSON receipt if helpful.
+5. As the assigned guide, cancel that confirmed reservation. SAFARI OS records the disruption and evaluates replacements against the budget and schedule. The operator can inspect the same recovery in **Recovery center**.
+6. As the traveler, inspect the alternatives and approve an eligible replacement. Only the owning traveler can approve; the operator cannot impersonate them.
+7. As the replacement provider, accept the new request. Confirm that the itinerary and budget update and recovery is marked complete only after this acceptance.
+8. As the traveler, request a demo refund on the canceled payment. As the operator, open **Command** and confirm that fictional refund. The traveler can see the refund status and reduced budget exposure and community spending.
+9. Sign out and refresh to show that private booking data is protected. Sign in again to restore the account's own records.
 
-## Demonstrate guardrails
+## What to explain
 
-- Resend the same callback event ID: no duplicate booking, disruption, or recovery is created.
-- Send a command from another provider: authorization fails.
-- Send ambiguous text or an invalid reference: no booking state changes.
-- Reject the proposed replacement: the system does not send a booking request for it.
-- Set a budget below available services: the planner/recovery reports no valid affordable option rather than inventing a price.
-- Observe no recorded payment: booked costs are not mislabeled as spending or revenue.
+The provider network is fictional demonstration inventory. In local SMS mode, transport is simulated while reservations and recovery are persisted backend transitions. M-Pesa is not connected; deposits, receipts and refunds are fictional ledger records and move no money. Language support covers navigation and the new booking, planning, payment and sign-in screens; provider names and operational history retain their original language.
 
-## When something fails
-
-Read the user-visible error and API event history. A failed message remains failed or pending; do not describe it as delivered. A recovery with no eligible alternative remains unresolved. Refresh/reconnect to retrieve authoritative state. If the sandbox is unavailable, switch deliberately to labeled local demonstration mode and tell the audience. Do not manufacture a provider or payment confirmation.
-
-## Offline
-
-After a successful synchronization, disconnect the browser and view the cached itinerary if offline support is enabled. Show the last synchronization time and offline status. AI planning, booking requests, approval, and server updates require connectivity. Cellular SMS only works independently when configured and cellular service is available.
+The old shared three-role demo studio is not available to credential-authenticated travelers. Present the real role-specific screens instead. There is no USSD service, live mobile-money adapter, voice integration, password-reset email, MFA, or verified external safety feed in this build.

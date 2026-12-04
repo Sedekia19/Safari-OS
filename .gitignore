@@ -21,5 +21,7 @@ artifacts/
 .pg-test/
 
 *.db-*
+dev.stdout.log
+dev.stderr.log
 .env.*
 !.env.example

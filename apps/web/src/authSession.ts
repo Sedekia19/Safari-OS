@@ -1,6 +1,8 @@
 ﻿/** Supabase Auth REST client. Tokens stay in memory; authorization remains in FastAPI.
  * Contract: https://github.com/supabase/auth/blob/master/openapi.yaml
  */
+import { createLocalSession } from "./localAuth.ts";
+
 export interface AuthConfig {
   url: string;
   publicKey: string;
@@ -240,6 +242,8 @@ export const authConfiguration = readAuthConfig(environment);
 export const productionAuth = authConfiguration.config
   ? createAuthSession(authConfiguration.config)
   : null;
+export const localAuth = createLocalSession();
+export const accountAuth = authConfiguration.enabled ? productionAuth : localAuth;
 /** Presentation guard only. The API independently checks every resource and mutation. */
 export function authorizedPage(
   role: string | undefined,
@@ -249,10 +253,13 @@ export function authorizedPage(
   const allowed: Record<string, string[]> = {
     traveler: [
       "explore",
+      "experiences",
+      "stays",
+      "places",
       "concierge",
       "journey",
       "bookings",
-      "impact",
+      "payments",
       "safety",
       "settings",
     ],

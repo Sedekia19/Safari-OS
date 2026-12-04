@@ -1,6 +1,19 @@
 # Implementation checklist
 
-Final release checks: **50 backend tests, 33 frontend tests and 7 Chrome browser tests passed**. Strict TypeScript, lint and the production build passed. SQLite and a fresh isolated PostgreSQL 18.3 runtime were exercised. See [the test report](test-results.md) for evidence and precise limits.
+Current upgrade checks: **59 backend tests and 44 frontend tests passed**, along with strict TypeScript, lint and the production build. Browser visual inspection was unavailable for this upgrade. The earlier release passed 7 Chrome browser tests and isolated PostgreSQL 18.3 verification; those checks were not repeated for the new features. See [the test report](test-results.md) for evidence and precise limits.
+
+## Booking and inclusion upgrade
+
+- [x] Searchable experience catalog, dated direct requests, group capacity and explicit authorization.
+- [x] Guided itinerary preferences with language, dietary and accessibility constraints.
+- [x] English/Kiswahili navigation and new discovery, guided planning, payment and sign-in screens.
+- [x] Partial demo payments, outstanding balances, downloadable JSON receipts and overpayment protection.
+- [x] Traveler refund request, separate operations confirmation and net community spending.
+- [x] Dated provider dispatch board and one automatic provider reminder within 24 hours.
+- [x] Recovery demonstration progress, measured recovery duration and journey-specific spending evidence.
+- [x] Password registration, sign-in, revocable cookie sessions, sign-out and refresh restoration.
+- [x] Salted password hashes, per-account records, protected operations/provider roles and sign-in throttling.
+- [x] Public registration cannot request privileged membership; privileged accounts use console provisioning.
 
 ## P0 delivered and exercised
 
@@ -22,7 +35,6 @@ Final release checks: **50 backend tests, 33 frontend tests and 7 Chrome browser
 
 - [x] Interactive geographic map with OSM attribution and honest straight-line labels.
 - [x] Last-synchronized itinerary and actual production PWA hard-offline navigation, stale-state banner and reconnect.
-- [x] Persisted USSD menus/sessions and English/Kiswahili command support; real service provisioning still required.
 - [x] Community spending from explicit ledger records, with demo labels and no invented outcomes.
 - [x] Assistance contacts/incidents, consent and location validation, explicit notification status; no emergency dispatch claim.
 - [x] Optional Supabase browser sign-in, backend membership verification, in-memory refresh, role route guards, scoped offline cache and logout; mocked auth tests passed.
@@ -32,12 +44,11 @@ Final release checks: **50 backend tests, 33 frontend tests and 7 Chrome browser
 ## External verification or deferred product work
 
 - [ ] Observe a real Africa's Talking sandbox send, inbound reply and delivery report with authorized credentials/recipients.
-- [ ] Verify provisioned USSD through an actual account/code and supported network.
 - [ ] Verify a real Supabase account, production identity enrollment and organization policies.
 - [ ] Exercise the configured LLM and free-form language bridge against a real provider.
 - [ ] Build Docker images and start Compose on a Docker host; verify target PostgreSQL 16/Supabase deployment.
 - [ ] Verify multi-replica concurrency, distributed rate limiting and supervised outbox operation.
 - [ ] Implement/verify supported live mobile money, deposits, refunds and reconciliation.
-- [ ] Add registration, MFA/password reset, verified emergency directory content, counteroffers and voice.
+- [ ] Add MFA/password reset and email verification, verified emergency directory content, counteroffers and voice.
 
 Unchecked external items are not implied by local or mocked tests. This is a functional hackathon MVP with a verified core recovery workflow, rather than a claim that every production integration or roadmap feature is live.

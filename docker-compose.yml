@@ -21,6 +21,7 @@ services:
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-safari}:${POSTGRES_PASSWORD:-local-demo-password}@db:5432/${POSTGRES_DB:-safari}
       APP_ENV: ${APP_ENV:-development}
       DEMO_MODE: ${DEMO_MODE:-true}
+      AUTH_MODE: ${AUTH_MODE:-local}
       AUTH_SECRET: ${AUTH_SECRET:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5174,http://127.0.0.1:5174}
       SUPABASE_URL: ${SUPABASE_URL:-}
@@ -30,7 +31,6 @@ services:
       AT_USERNAME: ${AT_USERNAME:-sandbox}
       AT_API_KEY: ${AT_API_KEY:-}
       AT_SENDER_ID: ${AT_SENDER_ID:-}
-      AT_USSD_CODE: ${AT_USSD_CODE:-}
       AT_WEBHOOK_SECRET: ${AT_WEBHOOK_SECRET:-}
       AT_ALLOWED_RECIPIENTS: ${AT_ALLOWED_RECIPIENTS:-}
       LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}

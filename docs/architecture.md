@@ -7,7 +7,7 @@ flowchart LR
   Traveler[React Traveler] --> API[FastAPI domain services]
   Partner[Partner dashboard] --> API
   Command[Command and three-panel demo] --> API
-  SMS[Africa's Talking SMS / USSD] --> Gate[Callback authentication and validation]
+  SMS[Africa's Talking SMS] --> Gate[Callback authentication and validation]
   Gate --> API
   API --> DB[(SQLAlchemy: SQLite locally / PostgreSQL)]
   API --> AT[Africa's Talking adapter]
@@ -44,7 +44,7 @@ Rejection, unavailable alternatives, insufficient budget, invalid identity, stal
 
 ## Authentication and organizations
 
-Development demo sessions are deliberately local and visibly labeled. They must not be exposed as production authentication. Production disables demo roles and verifies Supabase access tokens with published signing keys. Authorization must scope traveler access to their records, provider access to assigned bookings, and operations access to the authorized organization. A production launch additionally requires configured user enrollment, organization memberships, provider identity verification, and database access-policy review.
+The default local mode uses password accounts and revocable opaque cookie sessions. Public signup creates a traveler; privileged memberships are provisioned by an administrator. Optional Supabase mode verifies access tokens with published signing keys. Shared demo identities are limited to explicitly configured isolated regression tests. Authorization must scope traveler access to their records, provider access to assigned bookings, and operations access to the authorized organization. A production launch additionally requires configured user enrollment, organization memberships, provider identity verification, and database access-policy review.
 
 ## Realtime and offline
 
@@ -52,4 +52,6 @@ Clients synchronize persisted state and receive actual event changes. Reconnecti
 
 ## Deliberate boundaries
 
-There is no Wi-Fi sensing, CCTV, external sensor, specialized hardware, physical tracking, implied emergency dispatch, live production payment claim, or fabricated availability. The dataset contains fictional providers at geographic demonstration coordinates. Community spending derives only from recorded transactions and documented provider attributes. A provider's pending booking amount is not recorded revenue.
+There is no Wi-Fi sensing, CCTV, external sensor, specialized hardware, undisclosed location collection, implied emergency dispatch, live production payment claim, or fabricated availability. The dataset contains fictional providers at geographic demonstration coordinates. Community spending derives only from recorded transactions and documented provider attributes. A provider's pending booking amount is not recorded revenue.
+
+Optional foreground trip tracking uses browser GPS with explicit consent, latest-fix storage and a two-minute expiry. The operations feed is organization-scoped and polled every five seconds. It is separate from planned itinerary coordinates and incident snapshots; no route history is stored.

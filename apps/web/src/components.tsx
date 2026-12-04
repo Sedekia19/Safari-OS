@@ -17,6 +17,7 @@ import type { ReactNode } from "react";
 import type { AppEvent, Journey, Recovery } from "./types";
 import type { Safari } from "./useSafari";
 import { money, time, label, isConfirmed, progress } from "./lib";
+import { useLabel } from "./Locale";
 export const tone = (s: string) =>
   ["CONFIRMED", "COMPLETED", "RECOVERED"].includes(s)
     ? "success"
@@ -32,10 +33,11 @@ export function Badge({
   status: string;
   children?: ReactNode;
 }) {
+  const translate = useLabel();
   return (
     <span className={`badge ${tone(status)}`}>
       {isConfirmed(status) ? <Check size={12} /> : null}
-      {children ?? label(status)}
+      {children ?? translate(label(status))}
     </span>
   );
 }
@@ -400,7 +402,7 @@ export function RecoveryCard({
       )}
       {["AWAITING_TRAVELER_APPROVAL", "OPTIONS_AVAILABLE"].includes(
         r.status,
-      ) && (
+      ) && (!api.state.user || api.state.user.role === "traveler") && (
         <div className="button-row">
           <Button
             testid="approve-recovery"

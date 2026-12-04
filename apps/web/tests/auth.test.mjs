@@ -21,7 +21,7 @@ const session = (
   expires = 1000,
 ) => ({ access_token: token, refresh_token: refresh, expires_at: expires });
 
-test("no Supabase browser configuration leaves the local demo untouched", () => {
+test("absent Supabase configuration leaves local password authentication selected", () => {
   assert.deepEqual(readAuthConfig({}), {
     enabled: false,
     config: null,

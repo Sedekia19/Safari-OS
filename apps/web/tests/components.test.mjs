@@ -119,7 +119,7 @@ const recovery = {
     },
   ],
 };
-const api = { busy: false, online: true, action: async () => null };
+const api = { busy: false, online: true, state: { user: { id: "traveler", role: "traveler" } }, action: async () => null };
 const buttonTag = (html, testId) =>
   html.match(new RegExp(`<button\\b[^>]*data-testid="${testId}"[^>]*>`))?.[0];
 
@@ -145,6 +145,13 @@ test("only traveler-approval state offers enabled approve and reject controls", 
   assert.doesNotMatch(approve, /disabled/);
   assert.doesNotMatch(html, /Your journey is back on track/);
   assert.match(html, /2 dependencies checked/);
+});
+
+test("operations users can inspect recovery without impersonating the traveler", () => {
+  const html = render(RecoveryCard, { recovery, journey, api: { ...api, state: { user: { id: "operator", role: "ops" } } } });
+  assert.equal(buttonTag(html, "approve-recovery"), undefined);
+  assert.equal(buttonTag(html, "reject-recovery"), undefined);
+  assert.match(html, /Replacement demo guide/);
 });
 
 test("offline or active mutation disables replacement approval", () => {

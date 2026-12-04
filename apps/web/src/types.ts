@@ -16,6 +16,10 @@ export interface Provider {
   duration_minutes: number;
   is_demo: boolean;
   phone?: string;
+  accessible?: boolean;
+  dietary?: string[];
+  title?: string;
+  services?: { id: string; title: string; duration_minutes: number; prices: Record<string, number> }[];
 }
 export interface Activity {
   id: string;
@@ -78,6 +82,7 @@ export interface RecoveryOption {
   explanation: string;
 }
 export interface Recovery {
+  recovered_at?: string;
   id: string;
   journey_id: string;
   activity_id: string;
@@ -115,6 +120,8 @@ export interface Communication {
   mode?: string;
 }
 export interface AppState {
+  is_demo?: boolean;
+  user?: { id: string; role: string; display_name: string; provider_id?: string };
   journeys: Journey[];
   providers: Provider[];
   bookings: Booking[];
@@ -125,6 +132,8 @@ export interface AppState {
     [key: string]: number | null | Record<string, number> | undefined;
   };
   integrations: Record<string, unknown>;
+  payments?: Payment[];
+  refunds?: Refund[];
   communications?: Communication[];
   communication_events?: Communication[];
   impact?: {
@@ -142,7 +151,13 @@ export interface AppState {
   };
 }
 export interface Mutation {
+  response?: string;
   state?: AppState;
   journey?: Journey;
   detail?: string;
 }
+export interface Payment {
+  id: string; booking_id: string; amount_minor: number; currency: string;
+  reference: string; status: string; mode: string; created_at: string;
+}
+export interface Refund { id: string; payment_id: string; amount_minor: number; status: string; }

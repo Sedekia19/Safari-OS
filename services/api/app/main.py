@@ -34,6 +34,8 @@ async def lifespan(app):
     migrate()
     with SessionLocal() as db:
         if settings.demo_mode: seed(db)
+        from .travel_seed import seed_travel
+        seed_travel(db)
         # A crash after submission may leave SENDING. Never silently retry an ambiguous send.
         for msg in db.scalars(select(Communication).where(Communication.status=='SENDING')):
             msg.status='UNKNOWN';msg.error='Previous worker stopped during delivery; reconcile gateway records before retry'
@@ -87,9 +89,11 @@ def database():
                 db.rollback();raise
 
 
-def identity(authorization: str=Header(default=''),db=Depends(database)):
-    if not authorization.startswith('Bearer '): raise HTTPException(401,'Sign in is required')
-    return authenticate(db,authorization[7:])
+def identity(request:Request,authorization: str=Header(default=''),db=Depends(database)):
+    token=authorization[7:].strip() if authorization.startswith('Bearer ') else ''
+    if not token and settings.auth_mode=='local':token=request.cookies.get('safari_session','')
+    if not token:raise HTTPException(401,'Sign in is required')
+    return authenticate(db,token)
 
 
 def ops(user):
@@ -168,12 +172,12 @@ def plan(body:JourneyRequest,user=Depends(identity),db=Depends(database)):
     if body.idempotency_key:
         key='plan:'+user.id+':'+body.idempotency_key
         old=db.scalar(select(Callback).where(Callback.external_id==key))
-        fp=hashlib.sha256(body.request.encode()).hexdigest()
+        fp=hashlib.sha256(json.dumps({'request':body.request,'preferences':body.preferences.model_dump() if body.preferences else None},sort_keys=True).encode()).hexdigest()
         if old:
             if old.fingerprint!=fp: raise HTTPException(409,'Idempotency key reused with different request')
             j=db.get(Journey,old.result['journey_id']);authorize_journey(user,j)
             return result(db,user,journey=journey_dict(db,j),duplicate=True)
-    j=create_journey(db,user,body.request)
+    j=create_journey(db,user,body.request,body.preferences)
     if body.idempotency_key: record(db,Callback(external_id=key,fingerprint=fp,result={'journey_id':j.id}))
     return result(db,user,journey=journey_dict(db,j))
 
@@ -268,72 +272,6 @@ async def delivery(request:Request,db=Depends(database)):
     return {'received':True,'status':msg.status,'booking_changed':False}
 
 
-def ussd_handle(db,data):
-    phone=data.get('phoneNumber','');sid=data.get('sessionId','');value=data.get('text','')
-    if not sid or len(sid)>120 or not isinstance(value,str) or len(value)>300: raise HTTPException(422,'Invalid USSD session')
-    p=db.scalar(select(Provider).where(Provider.phone==phone))
-    if not p:return 'END Provider account not found. Contact SAFARI OS.'
-    session=db.scalar(select(USSDSession).where(USSDSession.session_id==sid).with_for_update())
-    if session and session.provider_id!=p.id: raise HTTPException(403,'USSD session identity mismatch')
-    if not session:session=record(db,USSDSession(session_id=sid,provider_id=p.id,language=p.language,booking_ids=[]))
-    elif session.text==value and session.response:return session.response
-    if (datetime.now(timezone.utc)-datetime.fromisoformat(session.created_at)).total_seconds()>300:
-        return 'END Session expired. Please dial again.'
-    sw=session.language=='sw'
-    menu='CON SAFARI OS\n1. Maombi mapya\n2. Safari zijazo\n3. Upatikanaji\n4. Mapato\n5. Lugha' if sw else 'CON SAFARI OS\n1. New requests\n2. Upcoming bookings\n3. Availability\n4. Recorded earnings\n5. Language'
-    parts=value.split('*') if value else []
-    if not parts or parts[-1]=='0':response=menu
-    elif value=='1':
-        pending=list(db.scalars(select(Booking).where(Booking.provider_id==p.id,Booking.status=='PENDING_PROVIDER').order_by(Booking.created_at).limit(5)))
-        session.booking_ids=[b.id for b in pending]
-        response=('CON Chagua ombi\n' if sw else 'CON Select request\n')+'\n'.join(f'{i+1}. {b.reference}' for i,b in enumerate(pending))+'\n0. Back' if pending else ('END Hakuna maombi mapya.' if sw else 'END No new requests.')
-    elif len(parts)>=2 and parts[0]=='1':
-        try:booking_id=session.booking_ids[int(parts[1])-1] if int(parts[1])>0 else None
-        except (ValueError,IndexError):booking_id=None
-        b=db.get(Booking,booking_id) if booking_id else None
-        if not b or b.provider_id!=p.id:response='END Invalid selection. Please dial again.'
-        elif len(parts)==2:
-            response=f'CON {b.reference}\n{datetime.fromisoformat(b.start_time):%d %b %H:%M} EAT\n{b.group_size} guests\n{money(b.cost_minor,b.currency)}\n'+('1. Kubali\n2. Kataa\n0. Rudi' if sw else '1. Accept\n2. Decline\n0. Back')
-        elif len(parts)==3 and parts[2] in {'1','2'}:
-            res=respond_booking(db,b,'accept' if parts[2]=='1' else 'decline','ussd:'+p.id)
-            response='END '+res['status']+' '+b.reference
-        else:response='END Invalid selection.'
-    elif value=='2':
-        upcoming=rows(db,Booking,provider_id=p.id,status='CONFIRMED')[:4]
-        response='END '+('\n'.join(f'{b.reference} {datetime.fromisoformat(b.start_time):%d/%m %H:%M}' for b in upcoming) or ('Hakuna safari.' if sw else 'No confirmed bookings.'))
-    elif value=='3':response='CON '+('1. Ninapatikana\n2. Sipatikani\n0. Rudi' if sw else '1. Available\n2. Unavailable\n0. Back')
-    elif value in {'3*1','3*2'}:
-        p.available=value=='3*1';response='END '+('Upatikanaji umehifadhiwa.' if sw else 'Availability updated.')
-    elif value=='4':
-        booking_ids=[b.id for b in rows(db,Booking,provider_id=p.id)]
-        payments=list(db.scalars(select(Payment).where(Payment.booking_id.in_(booking_ids))))
-        totals={}
-        for pay in payments:totals[pay.currency]=totals.get(pay.currency,0)+pay.amount_minor
-        response='END '+('Demo ledger: ' if settings.demo_mode else 'Recorded: ')+(', '.join(money(v,k) for k,v in totals.items()) or '0')
-    elif value=='5':response='CON 1. English\n2. Kiswahili'
-    elif value in {'5*1','5*2'}:
-        session.language='sw' if value=='5*2' else 'en';p.language=session.language
-        response='END Lugha imehifadhiwa.' if session.language=='sw' else 'END Language saved.'
-    else:response='END Invalid selection. Please dial again.'
-    session.text=value;session.response=response;return response
-
-@app.post('/api/webhooks/africastalking/ussd',response_class=PlainTextResponse)
-async def ussd(request:Request,db=Depends(database)):
-    data=await callback_data(request)
-    if not settings.at_ussd_code:raise HTTPException(503,'AT_USSD_CODE is not configured')
-    if data.get('serviceCode')!=settings.at_ussd_code:raise HTTPException(403,'USSD service code mismatch')
-    return ussd_handle(db,data)
-
-class DemoUSSD(Contract):
-    provider_id:str
-    session_id:str=Field(min_length=1,max_length=100)
-    text:str=Field(default='',max_length=300)
-
-@app.post('/api/demo/ussd')
-def demo_ussd(body:DemoUSSD,user=Depends(identity),db=Depends(database)):
-    demo(user);p=db.get(Provider,body.provider_id);authorize_provider(user,p)
-    return {'response':ussd_handle(db,{'phoneNumber':p.phone,'sessionId':'demo:'+body.session_id,'text':body.text}),'telecom_simulated':True}
-
 @app.get('/api/notifications')
 def notifications(user=Depends(identity),db=Depends(database)):
     return [base_dict(n) for n in rows(db,Notification,user_id=user.id)][-100:]
@@ -352,7 +290,7 @@ def payments(user=Depends(identity),db=Depends(database)):
 
 @app.post('/api/payments/demo')
 def demo_payment(body:PaymentRequest,user=Depends(identity),db=Depends(database)):
-    pay=pay_demo(db,user,body.booking_id,body.idempotency_key)
+    pay=pay_demo(db,user,body.booking_id,body.idempotency_key,body.amount_minor)
     return result(db,user,payment=base_dict(pay),money_moved=False)
 
 @app.get('/api/events')
@@ -360,15 +298,19 @@ def events(user=Depends(identity),db=Depends(database)):
     return snapshot(db,user)['events']
 
 @app.get('/api/events/stream')
-async def stream(authorization: str=Header(default='')):
-    if not authorization.startswith('Bearer '): raise HTTPException(401,'Sign in is required')
+async def stream(request:Request,authorization: str=Header(default='')):
+    token=authorization[7:].strip() if authorization.startswith('Bearer ') else ''
+    if not token and settings.auth_mode=='local':token=request.cookies.get('safari_session','')
+    if not token:raise HTTPException(401,'Sign in is required')
     with SessionLocal() as auth_db:
-        user=authenticate(auth_db,authorization[7:])
+        user=authenticate(auth_db,token)
     # Use fetch streaming with the Authorization header. Secrets are never put in stream URLs.
     async def generate():
         seen=set()
         for _ in range(300):
             with SessionLocal() as db:
+                try:authenticate(db,token)
+                except HTTPException:return
                 current=db.get(User,user.id)
                 if not current:break
                 events=snapshot(db,current)['events']
@@ -486,3 +428,15 @@ def send_message(body:MessageRequest,user=Depends(identity),db=Depends(database)
     response={'message':base_dict(message),'translation_mode':translation['mode'],'booking_modified':False,'modification_requires_approval':True}
     record(db,Callback(external_id=key,fingerprint=fingerprint,result=response))
     return response
+
+
+from .hospitality import register_hospitality
+register_hospitality(app,database,identity,result,ops)
+from .accounts import register_accounts
+register_accounts(app,database,identity)
+from .stays import register_stays
+from .travel_safety import register_safety
+register_stays(app,database,identity)
+register_safety(app,database,identity)
+from .guest_services import register_guest_services
+register_guest_services(app,database,identity)

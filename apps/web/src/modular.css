@@ -5162,12 +5162,7 @@ article {
   transform: translateY(1px);
   box-shadow: none;
 }
-.ussd-output {
-  white-space: pre-wrap;
-  font-family: monospace;
-  line-height: 1.85;
-  min-height: 180px;
-}
+
 .sms-compose > .button {
   white-space: normal;
   line-height: 1.7;

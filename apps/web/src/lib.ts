@@ -46,9 +46,9 @@ export const defaultPrompt =
 export const destinationImages = {
   Zanzibar: "/zanzibar-hero.jpg",
   Arusha:
-    "https://images.unsplash.com/photo-1516026672322-bc52d61a55d5?auto=format&fit=crop&w=900&q=80",
+    "/arusha-meru.jpg",
   Moshi:
-    "https://images.unsplash.com/photo-1609198092458-38a293c7ac4b?auto=format&fit=crop&w=900&q=80",
+    "/moshi-kilimanjaro.jpg",
   "Dar es Salaam":
-    "https://images.unsplash.com/photo-1535338454770-8be927b5a00b?auto=format&fit=crop&w=900&q=80",
+    "/dar-skyline.jpg",
 };

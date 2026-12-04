@@ -50,9 +50,9 @@ export default function Operations({
           title="Keep the journey working."
           detail="A disruption starts a workflow. Your approval keeps the choice in your hands."
           actions={
-            <Button onClick={() => navigate("demo")}>
+            <Button onClick={() => navigate("command")}>
               <Radio size={16} />
-              Open demo studio
+              Open operations
             </Button>
           }
         />
@@ -92,10 +92,10 @@ export default function Operations({
         <PageIntro
           eyebrow="SAFARI PARTNER"
           title="Extraordinary hosting. Simply connected."
-          detail="Manage the same requests you can accept by SMS or USSD."
+          detail="Manage the same requests you can accept by SMS."
           actions={
             <label className="provider-select">
-              Demonstration provider identity
+              Provider account
               <select
                 data-testid="provider-select"
                 value={provider?.id ?? ""}
@@ -285,9 +285,9 @@ export default function Operations({
         title="Every journey. In harmony."
         detail="The people, plans, and decisions that keep the network moving."
         actions={
-          <Button onClick={() => navigate("demo")}>
+          <Button onClick={() => navigate("recovery")}>
             <Radio size={16} />
-            Live demo studio
+            Recovery center
           </Button>
         }
       />

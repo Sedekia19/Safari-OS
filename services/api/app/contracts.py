@@ -1,4 +1,5 @@
 ﻿"""Validated contracts. Strict integer minor units for every financial operation."""
+from __future__ import annotations
 from typing import Literal
 from pydantic import BaseModel, Field, ConfigDict
 
@@ -12,6 +13,7 @@ class DemoLogin(Contract):
 class JourneyRequest(Contract):
     request: str = Field(min_length=5,max_length=2000)
     idempotency_key: str | None = Field(default=None,max_length=120)
+    preferences: Preferences | None = None
 
 class Authorization(Contract):
     authorized: Literal[True]
@@ -36,6 +38,7 @@ class PaymentRequest(Contract):
     booking_id: str
     authorized: Literal[True]
     idempotency_key: str = Field(min_length=8,max_length=120)
+    amount_minor: int | None = Field(default=None,gt=0,strict=True)
 
 class ContactRequest(Contract):
     name: str = Field(min_length=1,max_length=80)
@@ -66,3 +69,5 @@ class Preferences(Contract):
     date: str
     start_minute: int = Field(default=720,ge=360,le=1200)
     extraction_mode: str = 'rules'
+
+JourneyRequest.model_rebuild()

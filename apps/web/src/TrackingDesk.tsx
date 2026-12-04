@@ -1,0 +1,12 @@
+import{useEffect,useState}from"react";
+import{travelRequest}from"./travel";
+import{isFreshLocation,type SharedLocation}from"./locationTracking";
+import LiveLocationMap from"./LiveLocationMap";
+interface SharedTraveler{traveler_id:string;traveler_name:string;location:SharedLocation;}
+export default function TrackingDesk(){
+  const[travelers,setTravelers]=useState<SharedTraveler[]>([]),[selected,setSelected]=useState(""),[error,setError]=useState(""),[received,setReceived]=useState(0),[now,setNow]=useState(Date.now);
+  useEffect(()=>{let alive=true;const load=async()=>{try{const data=await travelRequest<{travelers:SharedTraveler[]}>("/safety/tracking");if(alive){setTravelers(data.travelers);setReceived(Date.now());setError("");}}catch{if(alive){setTravelers([]);setError("Live tracking could not refresh. Reconnect to see current shared positions.");}}};void load();const poll=window.setInterval(()=>void load(),5000),clock=window.setInterval(()=>setNow(Date.now()),1000);return()=>{alive=false;clearInterval(poll);clearInterval(clock);};},[]);
+  const fresh=now-received<=15000?travelers.filter(traveler=>isFreshLocation({...traveler.location,enabled:true},now)):[];
+  const traveler=fresh.find(item=>item.traveler_id===selected)??fresh[0];
+  return<section className="card tracking-desk"><div className="section-title"><h3>Travelers sharing their live position</h3><span className="badge neutral">{fresh.length} sharing · 5-second refresh</span></div><p>Visible only to authorized operations in this organization. Each traveler has explicitly opted into trip tracking. Stopped, expired and assistance-only locations are excluded.</p>{error&&<p role="alert"className="auth-error">{error}</p>}{!fresh.length?<p>No fresh, opted-in traveler positions are available.</p>:<><label>Choose a traveler<select value={traveler.traveler_id}onChange={event=>setSelected(event.target.value)}>{fresh.map(item=><option key={item.traveler_id}value={item.traveler_id}>{item.traveler_name}</option>)}</select></label><LiveLocationMap point={{...traveler.location,enabled:true}}label={traveler.traveler_name}/><div className="tracking-position"><strong>{traveler.location.lat?.toFixed(5)}, {traveler.location.lng?.toFixed(5)}</strong><span>Accuracy ±{Math.round(traveler.location.accuracy_m??0)} m</span><span>GPS fix: {traveler.location.captured_at&&new Date(traveler.location.captured_at).toLocaleTimeString()}</span></div></>}</section>;
+}

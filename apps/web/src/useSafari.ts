@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppState, Mutation, Role } from "./types";
-import { authConfiguration, productionAuth } from "./authSession";
+import { authConfiguration, accountAuth, localAuth } from "./authSession";
 const empty: AppState = {
   journeys: [],
   providers: [],
@@ -10,38 +10,25 @@ const empty: AppState = {
   metrics: {},
   integrations: {},
 };
-const tokens = new Map<string, string>();
-export async function tokenFor(role: Role, providerId?: string) {
-  if (authConfiguration.enabled) {
-    if (!productionAuth) throw new Error(authConfiguration.error);
-    return productionAuth.getAccessToken();
+export async function tokenFor() {
+  if (!accountAuth) throw new Error(authConfiguration.error || "Sign in is required.");
+  return accountAuth.getAccessToken();
+}
+export async function sessionFetch(path: string, init: RequestInit = {}) {
+  const send = async () => {
+    const headers = new Headers(init.headers);
+    const token = await tokenFor();
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    return fetch(path, { ...init, headers, credentials: "same-origin" });
+  };
+  const response = await send();
+  if (response.status === 401 && !authConfiguration.enabled) {
+    localAuth.invalidate();
   }
-  const key = `${role}:${providerId ?? ""}`;
-  if (tokens.has(key)) return tokens.get(key)!;
-  const r = await fetch("/api/auth/demo", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      role,
-      ...(providerId ? { provider_id: providerId } : {}),
-    }),
-  });
-  const d = await r.json();
-  if (!r.ok)
-    throw new Error(
-      typeof d.detail === "string"
-        ? d.detail
-        : "Demo authentication unavailable. Configure production sign-in on the API.",
-    );
-  const token = d.token ?? d.access_token;
-  if (!token) throw new Error("Authentication returned no session.");
-  tokens.set(key, token);
-  return token as string;
+  return response;
 }
 export function useSafari(role: Role, providerId?: string) {
-  const cacheKey = authConfiguration.enabled
-    ? `safari-itinerary-v1:${productionAuth?.getMember()?.id ?? "signed-out"}`
-    : "safari-itinerary-v1";
+  const cacheKey = `safari-itinerary-v1:${accountAuth?.getMember()?.id ?? "signed-out"}`;
   const [state, setState] = useState<AppState>(empty),
     [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
@@ -60,9 +47,7 @@ export function useSafari(role: Role, providerId?: string) {
       return;
     }
     try {
-      const token = await tokenFor(role, providerId);
-      const r = await fetch("/api/state", {
-        headers: { Authorization: `Bearer ${token}` },
+      const r = await sessionFetch("/api/state", {
         cache: "no-store",
       });
       if (!r.ok)
@@ -152,6 +137,10 @@ export function useSafari(role: Role, providerId?: string) {
       pid?: string,
       method: "POST" | "PATCH" = "POST",
     ) => {
+      if (as !== role || (as === "provider" && pid && pid !== providerId)) {
+        setError("Sign in with the required account to perform this action.");
+        return null;
+      }
       if (!navigator.onLine) {
         setError(
           "Reconnect to submit this action. Your saved itinerary remains available.",
@@ -162,15 +151,10 @@ export function useSafari(role: Role, providerId?: string) {
       setError("");
       errorKind.current = "action";
       try {
-        const token = await tokenFor(
-          as,
-          pid ?? (as === "provider" ? providerId : undefined),
-        );
-        const r = await fetch(`/api${path}`, {
+        const r = await sessionFetch(`/api${path}`, {
           method,
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify(body),
         });

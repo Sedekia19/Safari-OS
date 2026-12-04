@@ -1,6 +1,5 @@
 ﻿import { useEffect, useState } from "react";
 import {
-  Leaf,
   ShieldCheck,
   MapPin,
   Check,
@@ -14,33 +13,11 @@ import {
   Wifi,
   Wallet,
 } from "lucide-react";
-import type { Journey, AppState } from "./types";
+import type { Journey } from "./types";
 import type { Safari } from "./useSafari";
 import { tokenFor } from "./useSafari";
-import { PageIntro, Button, Badge, Empty } from "./components";
-import { money, time } from "./lib";
-interface ImpactData {
-  businesses_supported: number;
-  recorded_spending: Record<string, number>;
-  community_owned_spending: Record<string, number>;
-  local_guide_and_food_spending: Record<string, number>;
-  explanation: string;
-  records: {
-    id: string;
-    provider_id: string;
-    amount_minor: number;
-    currency: string;
-  }[];
-}
-interface Payment {
-  id: string;
-  booking_id: string;
-  amount_minor: number;
-  currency: string;
-  reference: string;
-  status: string;
-  mode: string;
-}
+import { PageIntro, Button, Badge } from "./components";
+import { time } from "./lib";
 interface Contact {
   id: string;
   name: string;
@@ -66,142 +43,8 @@ export default function Extras({
   api: Safari;
   journey?: Journey;
 }) {
-  if (page === "impact") return <Impact api={api} />;
   if (page === "safety") return <Safety api={api} journey={journey} />;
   return <System api={api} journey={journey} />;
-}
-function Impact({ api }: { api: Safari }) {
-  const s = api.state as AppState & {
-      impact?: ImpactData;
-      payments?: Payment[];
-    },
-    i = s.impact,
-    paid = new Set(s.payments?.map((p) => p.booking_id));
-  return (
-    <>
-      <PageIntro
-        eyebrow="THE GOOD YOUR JOURNEY LEAVES BEHIND"
-        title="Small connections. Meaningful impact."
-        detail="A transparent passport of recorded local spending. No invented outcomes."
-      />
-      <div className="impact-hero">
-        <span className="impact-symbol">
-          <Leaf size={42} />
-        </span>
-        <div>
-          <span className="eyebrow">YOUR COMMUNITY IMPACT PASSPORT</span>
-          <h2>
-            {i?.businesses_supported
-              ? `Your journey supported ${i.businesses_supported} participating businesses.`
-              : "Your next journey can start a local connection."}
-          </h2>
-          <p>
-            Only recorded transactions and documented provider attributes count.
-            This workspace records fictional demonstration spending.
-          </p>
-        </div>
-      </div>
-      <div className="stat-grid impact-stats">
-        <div className="stat-card">
-          <strong>{i?.businesses_supported ?? 0}</strong>
-          <span>Participating businesses supported</span>
-        </div>
-        {[
-          ["Recorded spending", i?.recorded_spending],
-          ["Community-owned businesses", i?.community_owned_spending],
-          ["Local guides & food", i?.local_guide_and_food_spending],
-        ].map(([title, totals]) => (
-          <div className="stat-card" key={String(title)}>
-            <strong>
-              {totals && Object.entries(totals).length
-                ? Object.entries(totals)
-                    .map(([c, n]) => money(n as number, c))
-                    .join(" / ")
-                : money(0)}
-            </strong>
-            <span>{String(title)}</span>
-          </div>
-        ))}
-      </div>
-      <section className="card">
-        <div className="section-title">
-          <h2>The record behind the story</h2>
-          <Badge status="DRAFT">Demo ledger · no money movement</Badge>
-        </div>
-        {i?.records?.length ? (
-          <div className="impact-records">
-            {i.records.map((r) => (
-              <div key={r.id}>
-                <Leaf size={18} />
-                <strong>
-                  {s.providers.find((p) => p.id === r.provider_id)?.name ??
-                    "Participating business"}
-                </strong>
-                <span>{money(r.amount_minor, r.currency)}</span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <Empty
-            title="Your passport is waiting for its first entry"
-            detail="A confirmed reservation is not spending. Record an authorized demonstration payment below to see the calculation."
-          />
-        )}
-        <p className="fine">
-          {i?.explanation ??
-            "No carbon savings, jobs created, or conservation benefits are inferred."}
-        </p>
-      </section>
-      <section className="card">
-        <div className="section-title">
-          <h3>Demonstrate the recorded-spending flow</h3>
-          <Wallet size={19} />
-        </div>
-        <p>
-          Each action records a fictional payment against a confirmed booking.
-          No payment service is called and no real money moves.
-        </p>
-        <div className="payment-list">
-          {s.bookings
-            .filter((b) => b.status === "CONFIRMED" && !paid.has(b.id))
-            .map((b) => (
-              <div key={b.id}>
-                <div>
-                  <strong>
-                    {s.providers.find((p) => p.id === b.provider_id)?.name}
-                  </strong>
-                  <small>
-                    {b.reference} · {money(b.cost_minor, b.currency)}
-                  </small>
-                </div>
-                <Button
-                  secondary
-                  disabled={api.busy}
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        "Record a fictional demo payment for this confirmed booking? No real money will move.",
-                      )
-                    )
-                      void api.action(
-                        "/payments/demo",
-                        {
-                          booking_id: b.id,
-                          authorized: true,
-                          idempotency_key: `demo-payment-${b.id}`,
-                        },
-                        "traveler",
-                      );
-                  }}
-                >
-                  Record demo payment
-                </Button>
-              </div>
-            ))}
-        </div>
-      </section>
-    </>
-  );
 }
 function Safety({ api, journey }: { api: Safari; journey?: Journey }) {
   const [data, setData] = useState<SafetyData>({
@@ -224,7 +67,7 @@ function Safety({ api, journey }: { api: Safari; journey?: Journey }) {
     [revision, setRevision] = useState(0);
   useEffect(() => {
     let live = true;
-    void tokenFor("traveler")
+    void tokenFor()
       .then((t) =>
         fetch("/api/safety", { headers: { Authorization: `Bearer ${t}` } }),
       )
@@ -511,7 +354,7 @@ function System({ api, journey }: { api: Safari; journey?: Journey }) {
     [mode, setMode] = useState("");
   async function translate() {
     try {
-      const t = await tokenFor("traveler"),
+      const t = await tokenFor(),
         r = await fetch("/api/ai/translate", {
           method: "POST",
           headers: {

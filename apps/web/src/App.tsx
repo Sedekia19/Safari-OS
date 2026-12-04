@@ -2,17 +2,16 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion, MotionConfig } from "framer-motion";
 import {
   Compass,
+  Search,
   Sparkles,
   Route,
   CalendarDays,
-  Leaf,
   Users,
   LayoutDashboard,
   RefreshCw,
   Play,
   ShieldCheck,
   Settings,
-  ChevronDown,
   Menu,
   X,
   Globe2,
@@ -21,13 +20,15 @@ import {
   AlertTriangle,
   CircleCheck,
   LoaderCircle,
+  Wallet,
+  BedDouble,
+  Map,
 } from "lucide-react";
 import type { Role } from "./types";
 import { useSafari } from "./useSafari";
 import {
   authorizedPage,
-  productionAuth,
-  authConfiguration,
+  accountAuth,
 } from "./authSession";
 import { defaultPrompt, time } from "./lib";
 import { EventFeed } from "./components";
@@ -35,12 +36,22 @@ import Traveler from "./Traveler";
 import Operations from "./Operations";
 import Demo from "./Demo";
 import Extras from "./Extras";
+import { TravelHome, ExperienceHub, GuidedPlanner, PaymentCenter, DispatchBoard } from "./Hospitality";
+import { useLabel, useLocale } from "./Locale";
+import Stays, { StayManager, MyStayBookings } from "./Stays";
+import Places from "./Places";
+import { HospitalityDesk } from "./GuestServices";
+import SafetyCenter, { SafetyDesk } from "./SafetyCenter";
+import TripTracking from "./TripTracking";
 export type Page =
   | "explore"
+  | "experiences"
   | "concierge"
   | "journey"
   | "bookings"
-  | "impact"
+  | "payments"
+  | "stays"
+  | "places"
   | "safety"
   | "partner"
   | "command"
@@ -49,10 +60,13 @@ export type Page =
   | "settings";
 const pages: Page[] = [
   "explore",
+  "experiences",
   "concierge",
   "journey",
   "bookings",
-  "impact",
+  "payments",
+  "stays",
+  "places",
   "safety",
   "partner",
   "command",
@@ -61,18 +75,24 @@ const pages: Page[] = [
   "settings",
 ];
 const nav: [Page, string, typeof Compass][] = [
-  ["explore", "Explore", Compass],
-  ["concierge", "AI Concierge", Sparkles],
+  ["explore", "Home", Compass],
+  ["experiences", "Experiences", Search],
+  ["stays", "Hotels & rooms", BedDouble],
+  ["places", "Places & local guides", Map],
+  ["concierge", "Plan a trip", Sparkles],
   ["journey", "My journey", Route],
   ["bookings", "Bookings", CalendarDays],
-  ["impact", "Impact passport", Leaf],
+  ["payments", "Payments & receipts", Wallet],
 ];
 const titles: Record<Page, string> = {
-  explore: "Explore",
-  concierge: "AI Concierge",
+  explore: "Home",
+  experiences: "Experiences",
+  concierge: "Plan a trip",
   journey: "My journey",
   bookings: "Bookings",
-  impact: "Impact passport",
+  payments: "Payments & receipts",
+  stays: "Hotels & rooms",
+  places: "Places & local guides",
   safety: "Safety center",
   partner: "Partner workspace",
   command: "Operations overview",
@@ -83,12 +103,14 @@ const titles: Record<Page, string> = {
 const currentPage = () => {
   const p = window.location.pathname.slice(1) as Page;
   return authorizedPage(
-    productionAuth?.getMember()?.role,
+    accountAuth?.getMember()?.role,
     pages.includes(p) ? p : "explore",
   ) as Page;
 };
 export default function App() {
-  const member = productionAuth?.getMember(),
+  const { language, toggle, t } = useLocale();
+  const translate = useLabel();
+  const member = accountAuth?.getMember(),
     can = (p: Page) => !member || authorizedPage(member.role, p) === p;
   const [page, setPage] = useState<Page>(currentPage),
     [mobile, setMobile] = useState(false),
@@ -213,18 +235,8 @@ export default function App() {
           >
             <X />
           </button>
-          <div className="workspace">
-            <span className="workspace-icon">
-              <Compass size={19} />
-            </span>
-            <div>
-              <strong>Your travel space</strong>
-              <small>Every journey. Every phone.</small>
-            </div>
-            <ChevronDown size={14} />
-          </div>
           {nav.some(([p]) => can(p)) && (
-            <span className="nav-label">DISCOVER & GO</span>
+            <span className="nav-label">{translate("DISCOVER & GO")}</span>
           )}
           <nav aria-label="Main navigation">
             {nav
@@ -236,13 +248,13 @@ export default function App() {
                   className={page === p ? "active" : ""}
                 >
                   <Icon size={19} />
-                  {title}
-                  {p === "concierge" && <span className="new-tag">AI</span>}
+                  {translate(title)}
+                  {p === "concierge" && <span className="new-tag">{t("PLAN", "PANGA")}</span>}
                 </button>
               ))}
           </nav>
           <div className="nav-divider" />
-          <span className="nav-label">THE CONNECTED ECOSYSTEM</span>
+          <span className="nav-label">{translate("THE CONNECTED ECOSYSTEM")}</span>
           <nav aria-label="Ecosystem navigation">
             {(
               [
@@ -260,7 +272,7 @@ export default function App() {
                   className={page === p ? "active" : ""}
                 >
                   <Icon size={18} />
-                  {title}
+                  {translate(title)}
                   {p === "recovery" &&
                     state.recoveries.some(
                       (r) =>
@@ -274,8 +286,8 @@ export default function App() {
               <button className="safety-nav" onClick={() => navigate("safety")}>
                 <ShieldCheck size={20} />
                 <div>
-                  <strong>Travel with peace of mind</strong>
-                  <small>Your safety center</small>
+                  <strong>{translate("Travel with peace of mind")}</strong>
+                  <small>{translate("Your safety center")}</small>
                 </div>
               </button>
             )}
@@ -284,10 +296,10 @@ export default function App() {
                 {member?.display_name?.slice(0, 2).toUpperCase() ?? "AM"}
               </span>
               <div>
-                <strong>{member?.display_name ?? "Your travel space"}</strong>
+                <strong>{member?.display_name ?? "Traveler account"}</strong>
                 <small>
                   {member
-                    ? "Verified organization account"
+                    ? "Signed-in account"
                     : "Demonstration account"}
                 </small>
               </div>
@@ -316,24 +328,19 @@ export default function App() {
                     : "SAFARI Traveler"}
               </span>
               <span className="crumb-separator">/</span>
-              <strong>{titles[page]}</strong>
+              <strong>{translate(titles[page])}</strong>
             </div>
             <div className="topbar-right">
               <span className="demo-label">
-                {authConfiguration.enabled
-                  ? "VERIFIED ACCOUNT"
-                  : "DEMO WORKSPACE"}
+                {state.is_demo ? "DEMO DATA" : "SIGNED IN"}
               </span>
               <button
                 className="locale"
-                onClick={() =>
-                  setNotice(
-                    "English interface · Kiswahili commands: NDIYO, KUBALI, HAPANA, FUTA.",
-                  )
-                }
+                onClick={toggle}
+                aria-label={t("Switch to Kiswahili", "Switch to English")}
               >
                 <Globe2 size={15} />
-                <span>EN</span>
+                <span>{language === "en" ? "EN / SW" : "SW / EN"}</span>
               </button>
               <button
                 className="icon-button notification-trigger"
@@ -412,7 +419,16 @@ export default function App() {
             )}
           </AnimatePresence>
           <main className={`content content-${page}`}>
-            {["explore", "concierge", "journey", "bookings"].includes(page) && (
+            {page === "explore" && <TravelHome navigate={navigate} />}
+            {page === "experiences" && <ExperienceHub api={api} navigate={navigate} setSelected={setSelected} />}
+            {page === "concierge" && <GuidedPlanner api={api} navigate={navigate} setSelected={setSelected} />}
+            {page === "payments" && <PaymentCenter api={api} />}
+            {page === "stays" && <Stays />}
+            {page === "places" && <Places />}
+            {["bookings", "payments"].includes(page) && <MyStayBookings />}
+            {page === "safety" && <SafetyCenter />}
+            {page === "journey" && <TripTracking />}
+            {["journey", "bookings"].includes(page) && (
               <Traveler page={page} {...common} />
             )}
             {["partner", "command", "recovery"].includes(page) && (
@@ -424,8 +440,11 @@ export default function App() {
                 navigate={navigate}
               />
             )}
+            {page === "command" && <><DispatchBoard api={api} /><PaymentCenter api={api} operations /></>}
+            {["command", "partner"].includes(page) && <><StayManager /><HospitalityDesk /></>}
+            {page === "command" && <SafetyDesk />}
             {page === "demo" && <Demo {...common} />}
-            {["impact", "safety", "settings"].includes(page) && (
+            {page === "settings" && (
               <Extras
                 page={page}
                 api={api}
@@ -446,7 +465,7 @@ export default function App() {
             </span>
             <span>
               {member
-                ? "Verified account / Provider records"
+                ? state.is_demo ? "Signed-in account / Fictional providers" : "Signed-in account / Provider records"
                 : "Fictional providers / Demonstration workspace"}{" "}
               <span className={api.connected ? "live-dot" : "offline-dot"} />
             </span>
@@ -460,7 +479,7 @@ export default function App() {
               className={page === p ? "active" : ""}
             >
               <Icon size={21} />
-              <span>{title}</span>
+              <span>{translate(title)}</span>
             </button>
           ))}
         </nav>

@@ -1,4 +1,4 @@
-﻿"""Domain and API regression tests use an isolated SQLite database, never user's demo records."""
+"""Domain and API regression tests use an isolated SQLite database, never user's demo records."""
 import os
 import tempfile
 from pathlib import Path
@@ -10,6 +10,7 @@ _tmp=tempfile.TemporaryDirectory(prefix='safari-tests-')
 os.environ['DATABASE_URL']='sqlite:///'+(Path(_tmp.name)/'test.db').as_posix()
 os.environ['AT_MODE']='local'
 os.environ['DEMO_MODE']='true'
+os.environ['AUTH_MODE']='demo'
 os.environ['APP_ENV']='test'
 from app.main import app
 from app.db import Base,engine,SessionLocal
@@ -69,6 +70,341 @@ def canceled(c,confirmed=True):
     r=sms(c,oh,b,'FUTA');assert r.status_code==200,r.text
     rec=r.json()['state']['recoveries'][0]
     return h,oh,j,bs,b,rec
+
+
+def test_direct_reservation_replay_capacity_and_constraints(client):
+    from datetime import date,timedelta
+    h=auth(client)
+    p=client.get('/api/providers',headers=h).json()[0]
+    body={'service_id':p['services'][0]['id'],'date':(date.today()+timedelta(days=1)).isoformat(),
+          'start_minute':720,'group_size':4,'currency':'TZS','language':'sw',
+          'authorized':True,'idempotency_key':'direct-reservation-one'}
+    response=client.post('/api/reservations',json=body,headers=h)
+    assert response.status_code==201,response.text
+    journey=response.json()['journey']
+    assert journey['activities'][0]['status']=='PENDING_PROVIDER'
+    assert journey['budget_minor']==p['services'][0]['prices']['TZS']*4
+    replay=client.post('/api/reservations',json=body,headers=h)
+    assert replay.status_code==201 and replay.json()['journey']['id']==journey['id']
+    assert client.post('/api/reservations',json={**body,'group_size':3},headers=h).status_code==409
+    assert client.post('/api/reservations',json={**body,'idempotency_key':'capacity-rejected'},headers=h).status_code==409
+    assert client.post('/api/reservations',json={**body,'authorized':False,'idempotency_key':'unauthorized-request'},headers=h).status_code==422
+    oh=auth(client,'ops')
+    assert client.post('/api/reservations',json=body,headers=oh).status_code==403
+
+
+@pytest.fixture
+def password_accounts():
+    from app.accounts import _attempts
+    previous=settings.auth_mode
+    settings.auth_mode='local';_attempts.clear()
+    yield
+    settings.auth_mode=previous;_attempts.clear()
+
+
+def signup(client,email='traveler@example.test',password='Test-only-password-2026',name='Test Traveler'):
+    return client.post('/api/auth/register',json={'email':email,'password':password,'display_name':name})
+
+
+def test_password_signup_cookie_and_no_demo_bypass(client,password_accounts):
+    assert client.get('/api/state').status_code==401
+    response=signup(client)
+    assert response.status_code==201,response.text
+    assert response.json()['user']['role']=='traveler'
+    assert 'token' not in response.json()
+    cookie=response.headers['set-cookie']
+    assert 'HttpOnly' in cookie and 'SameSite=lax' in cookie and 'Path=/api' in cookie
+    assert client.get('/api/auth').json()['id']==response.json()['user']['id']
+    assert client.get('/api/state').json()['journeys']==[]
+    assert client.post('/api/auth/demo',json={'role':'ops'}).status_code==403
+    assert client.post('/api/auth/register',json={'email':'hacker@example.test','password':'Password-long-enough','display_name':'Hacker','role':'ops'}).status_code==422
+    from app.accounts import valid_password
+    with SessionLocal() as db:
+        credential=db.scalar(select(UserCredential).where(UserCredential.email=='traveler@example.test'))
+        assert credential.password_hash.startswith('scrypt$')
+        assert 'Test-only-password-2026' not in credential.password_hash
+        assert valid_password('Test-only-password-2026',credential.password_hash)
+        session=db.scalar(select(LoginSession).where(LoginSession.user_id==credential.user_id))
+        assert session.token_hash!=client.cookies.get('safari_session')
+
+
+def test_password_login_logout_and_session_revocation(client,password_accounts):
+    assert signup(client,email=' USER@EXAMPLE.TEST ').status_code==201
+    old_cookie=client.cookies.get('safari_session')
+    assert client.post('/api/auth/logout').status_code==200
+    assert client.get('/api/auth',headers={'Cookie':'safari_session='+old_cookie}).status_code==401
+    wrong=client.post('/api/auth/login',json={'email':'user@example.test','password':'incorrect'})
+    missing=client.post('/api/auth/login',json={'email':'missing@example.test','password':'incorrect'})
+    assert wrong.status_code==missing.status_code==401
+    assert wrong.json()['detail']==missing.json()['detail']
+    login=client.post('/api/auth/login',json={'email':'USER@example.test','password':'Test-only-password-2026'})
+    assert login.status_code==200,login.text
+    assert client.get('/api/auth').status_code==200
+    assert client.cookies.get('safari_session')!=old_cookie
+
+
+def test_password_accounts_isolate_journeys_and_privileged_actions(client,password_accounts):
+    assert signup(client,email='first@example.test').status_code==201
+    planned_response=client.post('/api/journeys',json={'request':REQUEST})
+    assert planned_response.status_code==201,planned_response.text
+    journey=planned_response.json()['journey']
+    assert signup(client,email='second@example.test').status_code==201
+    assert client.get('/api/state').json()['journeys']==[]
+    assert client.get('/api/journeys/'+journey['id']).status_code==403
+    assert client.post('/api/journeys/'+journey['id']+'/book',json={'authorized':True}).status_code==403
+    assert client.get('/api/analytics').status_code==403
+    assert client.post('/api/demo/sms',json={'provider_id':'not-owned','text':'YES SF-TEST','event_id':'attempt-elevation'}).status_code==403
+
+
+def test_auth_origin_protection_and_password_validation(client,password_accounts):
+    response=client.post('/api/auth/register',headers={'Origin':'https://untrusted.example'},json={'email':'unsafe@example.test','password':'Long-enough-password','display_name':'Unsafe'})
+    assert response.status_code==403
+    assert client.post('/api/auth/register',json={'email':'weak@example.test','password':'short','display_name':'Name'}).status_code==422
+    assert client.post('/api/auth/register',headers={'Origin':'http://localhost:5174'},json={'email':'safe@example.test','password':'Long-enough-password','display_name':'Safe'}).status_code==201
+    assert client.post('/api/auth/logout',headers={'Origin':'https://untrusted.example'}).status_code==403
+    assert client.get('/api/auth').status_code==200
+    assert signup(client,email='SAFE@example.test').status_code==409
+
+
+def test_auth_expired_cookie_and_login_throttle(client,password_accounts):
+    assert signup(client).status_code==201
+    from datetime import datetime,timedelta,timezone
+    with SessionLocal() as db:
+        session=db.scalar(select(LoginSession))
+        session.expires_at=(datetime.now(timezone.utc)-timedelta(seconds=1)).isoformat();db.commit()
+    assert client.get('/api/auth').status_code==401
+    for _ in range(8):
+        assert client.post('/api/auth/login',json={'email':'limited@example.test','password':'invalid'}).status_code==401
+    assert client.post('/api/auth/login',json={'email':'limited@example.test','password':'invalid'}).status_code==429
+
+
+def test_ussd_endpoints_are_removed(client):
+    assert not any('ussd' in path.lower() for path in client.get('/openapi.json').json()['paths'])
+    for path in ['/api/demo/ussd','/api/demo/guest-ussd','/api/webhooks/africastalking/ussd']:
+        assert client.post(path,json={}).status_code==404
+
+
+def additional_traveler():
+    import jwt
+    from datetime import datetime,timedelta,timezone
+    from app.seed import DEMO_ORG
+    with SessionLocal() as db:
+        user=User(organization_id=DEMO_ORG,role='traveler',display_name='Another traveler')
+        db.add(user);db.commit()
+        token=jwt.encode({'sub':user.id,'exp':datetime.now(timezone.utc)+timedelta(hours=1),'iss':'safari-os-demo','aud':'safari-os'},settings.auth_secret,algorithm='HS256')
+    return {'Authorization':'Bearer '+token}
+
+
+def stay_body(room_id='room-demo-01',**changes):
+    from datetime import date,timedelta
+    return {'room_id':room_id,'check_in':str(date.today()+timedelta(days=2)),
+            'check_out':str(date.today()+timedelta(days=5)),'guests':1,'kind':'private',
+            'currency':'TZS','authorized':True,'idempotency_key':'room-reservation-one',**changes}
+
+
+def test_rooms_have_nightly_quotes_and_overlap_protection(client):
+    h=auth(client);oh=auth(client,'ops')
+    catalog=client.get('/api/travel/state',headers=h).json()
+    assert len(catalog['rooms'])==9
+    room=next(r for r in catalog['rooms'] if r['id']=='room-demo-01')
+    body=stay_body()
+    booked=client.post('/api/stays',json=body,headers=h)
+    assert booked.status_code==201,booked.text
+    reservation=booked.json()['reservation']
+    assert reservation['status']=='REQUESTED' and reservation['cost_minor']==room['prices']['TZS']*3
+    assert client.post('/api/stays',json=body,headers=h).json()['reservation']['id']==reservation['id']
+    assert client.post('/api/stays',json={**body,'guests':2},headers=h).status_code==409
+    assert client.post('/api/stays',json={**body,'idempotency_key':'different-reservation'},headers=additional_traveler()).status_code==409
+    assert client.post('/api/stays/'+reservation['id']+'/respond',json={'action':'accept'},headers=h).status_code==403
+    assert client.post('/api/stays/'+reservation['id']+'/respond',json={'action':'accept'},headers=oh).status_code==200
+    available=client.get('/api/stays/availability',params={'check_in':body['check_in'],'check_out':body['check_out']},headers=h).json()
+    assert not next(r for r in available['rooms'] if r['room_id']==room['id'])['private_available']
+    assert client.post('/api/stays',json=stay_body('room-demo-03',guests=5,idempotency_key='too-many-guests'),headers=h).status_code==422
+
+
+def test_sharing_requires_both_consents_and_capacity_is_rechecked(client):
+    h=auth(client);guest=additional_traveler();other=additional_traveler();oh=auth(client,'ops')
+    body=stay_body('room-demo-02',kind='shared',share_consent=False)
+    assert client.post('/api/stays',json=body,headers=h).status_code==422
+    host=client.post('/api/stays',json={**body,'share_consent':True},headers=h).json()['reservation']
+    assert not client.get('/api/travel/state',headers=guest).json()['share_offers']
+    assert client.post('/api/stays/'+host['id']+'/respond',json={'action':'accept'},headers=oh).status_code==200
+    offers=client.get('/api/travel/state',headers=guest).json()['share_offers']
+    assert offers[0]['beds_available']==3 and 'traveler_id' not in offers[0]
+    request=client.post('/api/stays/'+host['id']+'/join',json={'guests':2,'message':'Quiet guests arriving together.','consent':True},headers=guest)
+    assert request.status_code==200,request.text
+    request_id=request.json()['share_request']['id']
+    assert not client.get('/api/travel/state',headers=guest).json()['reservations']
+    second=client.post('/api/stays/'+host['id']+'/join',json={'guests':2,'message':'We would like to share too.','consent':True},headers=other).json()['share_request']['id']
+    assert client.post('/api/stay-sharing/'+request_id+'/respond',json={'approved':True},headers=other).status_code==404
+    assert client.post('/api/stay-sharing/'+request_id+'/respond',json={'approved':True},headers=h).status_code==200
+    guests=client.get('/api/travel/state',headers=guest).json()['reservations']
+    assert len(guests)==1 and guests[0]['status']=='REQUESTED' and guests[0]['kind']=='shared'
+    assert client.post('/api/stay-sharing/'+second+'/respond',json={'approved':True},headers=h).status_code==409
+    assert client.post('/api/stays/'+host['id']+'/close-sharing',json={'authorized':True},headers=h).status_code==200
+    assert not client.get('/api/travel/state',headers=guest).json()['share_offers']
+
+
+def test_stay_deposit_and_refund_are_separate_from_confirmation(client):
+    h=auth(client);oh=auth(client,'ops')
+    stay=client.post('/api/stays',json=stay_body(),headers=h).json()['reservation']
+    path='/api/stays/'+stay['id']
+    body={'amount_minor':stay['cost_minor']//3,'authorized':True,'idempotency_key':'stay-deposit-once'}
+    assert client.post(path+'/payments/demo',json=body,headers=h).status_code==409
+    assert client.post(path+'/respond',json={'action':'accept'},headers=oh).status_code==200
+    assert client.post(path+'/payments/demo',json=body,headers=h).status_code==200
+    assert client.post(path+'/payments/demo',json=body,headers=h).status_code==200
+    assert client.post(path+'/payments/demo',json={**body,'amount_minor':stay['cost_minor'],'idempotency_key':'stay-overpayment'},headers=h).status_code==409
+    assert client.post(path+'/payments/demo',json=body,headers=additional_traveler()).status_code==403
+    assert client.post(path+'/respond',json={'action':'cancel'},headers=h).status_code==200
+    current=client.get('/api/travel/state',headers=h).json()['reservations'][0]
+    assert len(current['payments'])==1 and current['payments'][0]['status']=='REFUND_PENDING'
+    assert client.post(path+'/refund-demo',json={'authorized':True},headers=h).status_code==403
+    assert client.post(path+'/refund-demo',json={'authorized':True},headers=oh).status_code==200
+    assert client.get('/api/travel/state',headers=h).json()['reservations'][0]['payments'][0]['status']=='REFUNDED_DEMO'
+
+
+def fresh_fix(client,headers):
+    from datetime import datetime,timezone
+    lease=client.post('/api/safety/location/start',json={'authorized':True},headers=headers)
+    assert lease.status_code==200,lease.text
+    return {'sharing_id':lease.json()['sharing_id'],'lat':-6.162,'lng':39.192,'accuracy_m':12.5,'captured_at':datetime.now(timezone.utc).isoformat(),'consent':True}
+
+
+def test_consent_location_stops_and_incident_retains_only_its_scene(client):
+    h=auth(client);oh=auth(client,'ops');other=additional_traveler()
+    assert client.post('/api/safety/sos',json={'message':'I need help near the meeting point','include_location':True,'authorized':True},headers=h).status_code==409
+    fix=fresh_fix(client,h)
+    assert client.post('/api/safety/location',json={**fix,'consent':False},headers=h).status_code==422
+    assert client.post('/api/safety/location',json=fix,headers=h).status_code==200
+    assert not client.get('/api/safety/center',headers=other).json()['location']['enabled']
+    assert not client.get('/api/safety/center',headers=oh).json()['incidents']
+    response=client.post('/api/safety/sos',json={'message':'I need help near the meeting point','include_location':True,'authorized':True},headers=h)
+    assert response.status_code==201,response.text
+    incident=response.json()['incident']
+    assert incident['location']['accuracy_m']==12.5 and response.json()['emergency_services_dispatched'] is False
+    assert client.get('/api/safety/center',headers=other).json()['incidents']==[]
+    assert client.get('/api/safety/center',headers=oh).json()['incidents'][0]['live_location']['enabled']
+    assert client.post('/api/safety/location/stop',json={'authorized':True},headers=h).status_code==200
+    assert client.post('/api/safety/location',json=fix,headers=h).status_code==409
+    after=client.get('/api/safety/center',headers=h).json()
+    assert not after['location']['enabled'] and after['incidents'][0]['location']['lat']==fix['lat']
+    from app.travel_models import LiveLocation
+    with SessionLocal() as db:
+        point=db.scalar(select(LiveLocation))
+        assert point.lat is None and point.consent_key is None
+    assert client.post('/api/safety/assistance/'+incident['id']+'/respond',json={'status':'ACKNOWLEDGED','message':'Contacting your selected local assistance contact.'},headers=other).status_code==403
+    updated=client.post('/api/safety/assistance/'+incident['id']+'/respond',json={'status':'ACKNOWLEDGED','message':'Contacting your selected local assistance contact.'},headers=oh)
+    assert updated.status_code==200 and updated.json()['emergency_services_dispatched'] is False
+
+
+def test_location_freshness_and_logout_revoke_sharing(client,password_accounts):
+    from datetime import datetime,timezone,timedelta
+    assert signup(client).status_code==201
+    fix=fresh_fix(client,{})
+    assert client.post('/api/safety/location',json={**fix,'captured_at':(datetime.now(timezone.utc)-timedelta(minutes=5)).isoformat()}).status_code==422
+    assert client.post('/api/safety/location',json={**fix,'lat':100}).status_code==422
+    assert client.post('/api/safety/location',json=fix).status_code==200
+    assert client.post('/api/auth/logout').status_code==200
+    from app.travel_models import LiveLocation
+    with SessionLocal() as db:
+        point=db.scalar(select(LiveLocation));assert point.enabled is False and point.lat is None
+
+
+def test_sourced_advisories_are_scoped_and_expire(client):
+    from datetime import datetime,timedelta,timezone
+    h=auth(client);oh=auth(client,'ops')
+    assert client.post('/api/safety/subscriptions',json={'enabled':True,'destinations':['Zanzibar']},headers=h).status_code==200
+    body={'destination':'Zanzibar','category':'road','severity':'warning','title':'Sample road closure exercise','detail':'Demonstration only: review the alternate route with your operator.','source_url':'https://tanzaniaparks.go.tz/news','expires_at':(datetime.now(timezone.utc)+timedelta(hours=2)).isoformat(),'is_demo':True}
+    assert client.post('/api/safety/advisories',json=body,headers=h).status_code==403
+    published=client.post('/api/safety/advisories',json=body,headers=oh)
+    assert published.status_code==201,published.text
+    assert client.get('/api/safety/feed',headers=h).json()['advisories'][0]['category']=='road'
+    assert any('Sample road closure' in n['text'] for n in client.get('/api/notifications',headers=h).json())
+    assert client.post('/api/safety/advisories',json={**body,'expires_at':datetime.now().isoformat()},headers=oh).status_code==422
+    from app.travel_models import Advisory
+    with SessionLocal() as db:
+        alert=db.get(Advisory,published.json()['advisory']['id']);alert.expires_at=(datetime.now(timezone.utc)-timedelta(seconds=1)).isoformat();db.commit()
+    assert not client.get('/api/safety/feed',headers=h).json()['advisories']
+
+
+def test_forecast_is_live_model_data_with_honest_failure_state(client,monkeypatch):
+    import httpx
+    from app import travel_safety
+    travel_safety._weather_cache.clear()
+    payload={'current':{'temperature_2m':28,'wind_speed_10m':10,'time':'2026-12-04T12:00'},'daily':{'precipitation_probability_max':[80,30],'wind_speed_10m_max':[45,10],'weather_code':[95,0]}}
+    monkeypatch.setattr(travel_safety.httpx,'get',lambda *args,**kwargs:httpx.Response(200,json=payload,request=httpx.Request('GET','https://api.open-meteo.com/v1/forecast')))
+    response=client.get('/api/travel/weather?destination=Zanzibar',headers=auth(client)).json()
+    assert response['status']=='available' and len(response['cautions'])==3 and response['official_warning'] is False
+    travel_safety._weather_cache.clear()
+    def fail(*args,**kwargs):raise httpx.ConnectError('offline')
+    monkeypatch.setattr(travel_safety.httpx,'get',fail)
+    response=client.get('/api/travel/weather?destination=Zanzibar',headers=auth(client)).json()
+    assert response['status']=='unavailable' and not response['cautions']
+    travel_safety._weather_cache.clear()
+
+
+def test_deposits_balance_receipt_and_refund_accounting(client):
+    h,oh,j,bs=requested(client)
+    b=bs[0]
+    assert sms(client,oh,b,'YES').status_code==200
+    amount=b['cost_minor']//3
+    body={'booking_id':b['id'],'authorized':True,'amount_minor':amount,'idempotency_key':'deposit-payment-one'}
+    response=client.post('/api/payments/demo',json=body,headers=h)
+    assert response.status_code==200,response.text
+    payment=response.json()['payment']
+    replay=client.post('/api/payments/demo',json=body,headers=h)
+    assert replay.status_code==200 and replay.json()['payment']['id']==payment['id']
+    assert client.post('/api/payments/demo',json={**body,'amount_minor':amount+1},headers=h).status_code==409
+    assert client.post('/api/payments/demo',json={**body,'amount_minor':b['cost_minor'],'idempotency_key':'overpayment-reject'},headers=h).status_code==409
+    assert client.post('/api/payments/demo',json={**body,'amount_minor':1.5,'idempotency_key':'fraction-reject'},headers=h).status_code==422
+    assert client.get('/api/payments/'+payment['id']+'/receipt',headers=h).json()['receipt']['amount_minor']==amount
+    wrong_provider=next(x for x in bs if x['provider_id']!=b['provider_id'])
+    ph=auth(client,'provider',wrong_provider['provider_id'])
+    assert client.get('/api/payments/'+payment['id']+'/receipt',headers=ph).status_code==403
+    assert client.post('/api/payments/'+payment['id']+'/refund',json={'authorized':True},headers=h).status_code==409
+    assert sms(client,oh,b,'CANCEL').status_code==200
+    refund=client.post('/api/payments/'+payment['id']+'/refund',json={'authorized':True},headers=h).json()['refund']
+    assert client.post('/api/refunds/'+refund['id']+'/confirm-demo',json={'authorized':True},headers=h).status_code==403
+    before=client.get('/api/state',headers=h).json()
+    assert before['impact']['recorded_spending'][b['currency']]==amount
+    response=client.post('/api/refunds/'+refund['id']+'/confirm-demo',json={'authorized':True},headers=oh)
+    assert response.status_code==200,response.text
+    after=client.get('/api/state',headers=h).json()
+    assert after['impact']['recorded_spending'].get(b['currency'],0)==0
+    assert after['journeys'][0]['budget']['refunds_minor']==amount
+    assert after['refunds'][0]['status']=='CONFIRMED'
+
+
+def test_structured_preferences_override_text_and_bind_idempotency(client):
+    from app.domain import parse_preferences
+    h=auth(client)
+    prefs=parse_preferences(REQUEST).model_dump()
+    prefs.update(interests=['food'],accessible=True,group_size=2,budget_minor=20000,extraction_mode='guided-form')
+    body={'request':REQUEST,'preferences':prefs,'idempotency_key':'guided-planning-one'}
+    response=client.post('/api/journeys',json=body,headers=h)
+    assert response.status_code==201,response.text
+    journey=response.json()['journey']
+    assert len(journey['activities'])==1 and journey['group_size']==2
+    assert journey['preferences']['accessible'] is True
+    assert client.post('/api/journeys',json={**body,'preferences':{**prefs,'group_size':3}},headers=h).status_code==409
+
+
+def test_provider_reminders_are_deduplicated(client):
+    from datetime import datetime,timedelta
+    from app.domain import TZ
+    from app.hospitality import queue_due_reminders
+    h,oh,j,bs=requested(client)
+    b=bs[0]
+    assert sms(client,oh,b,'YES').status_code==200
+    with outbox.WRITE_LOCK:
+        with SessionLocal() as db:
+            booking=db.get(Booking,b['id'])
+            booking.start_time=(datetime.now(TZ)+timedelta(hours=2)).isoformat()
+            queue_due_reminders(db);db.flush();queue_due_reminders(db);db.commit()
+            reminders=list(db.scalars(select(Communication).where(Communication.booking_id==b['id'],Communication.text.like('SAFARI OS reminder:%'))))
+            assert len(reminders)==1
+
 
 @pytest.mark.parametrize('command,action',[('YES','accept'),('ACCEPT','accept'),('NDIYO','accept'),('KUBALI','accept'),('NO','decline'),('HAPANA','decline'),('CANCEL','cancel'),('FUTA','cancel')])
 def test_sms_parser(command,action):
@@ -263,18 +599,6 @@ def test_delivery_report_does_not_confirm_booking(client,monkeypatch):
     assert all(b['status']=='PENDING_PROVIDER' for b in client.get('/api/state',headers=oh).json()['bookings'])
 
 
-def test_ussd_acceptance_and_session_identity(client):
-    h,oh,j,bs=requested(client);b=bs[0]
-    payload={'provider_id':b['provider_id'],'session_id':'ussd-test','text':''}
-    assert client.post('/api/demo/ussd',json=payload,headers=oh).json()['response'].startswith('CON')
-    for value in ['1','1*1','1*1*1']:
-        payload['text']=value;r=client.post('/api/demo/ussd',json=payload,headers=oh);assert r.status_code==200,r.text
-    assert r.json()['response'].startswith('END CONFIRMED')
-    assert client.post('/api/demo/ussd',json=payload,headers=oh).json()['response'].startswith('END CONFIRMED')
-    payload['provider_id']=next(b2['provider_id'] for b2 in bs if b2['provider_id']!=b['provider_id'])
-    assert client.post('/api/demo/ussd',json=payload,headers=oh).status_code==403
-
-
 def test_plan_and_booking_idempotency(client):
     h=auth(client);body={'request':REQUEST,'idempotency_key':'same-plan-key'}
     a=client.post('/api/journeys',json=body,headers=h);b=client.post('/api/journeys',json=body,headers=h)
@@ -430,3 +754,123 @@ def test_queue_sms_authorization_is_enforced_before_any_record(client):
 def test_hours_phrase_is_not_mistaken_for_group_size():
     prefs=parse_preferences('Zanzibar $100 for 6 hours')
     assert prefs.duration_minutes==360 and prefs.group_size==1
+
+
+def test_guest_service_requests_are_scoped_and_completion_earns_points(client):
+    from app.travel_models import StayReservation
+    from datetime import date,timedelta
+    h=auth(client);oh=auth(client,'ops');other=additional_traveler()
+    stay=client.post('/api/stays',json=stay_body(),headers=h).json()['reservation']
+    payload={'reservation_id':stay['id'],'kind':'concierge','message':'Please arrange an accessible arrival.','authorized':True}
+    assert client.post('/api/hospitality/requests',json=payload,headers=h).status_code==409
+    assert client.post('/api/stays/'+stay['id']+'/respond',json={'action':'accept'},headers=oh).status_code==200
+    assert client.post('/api/hospitality/requests',json=payload,headers=other).status_code==403
+    r=client.post('/api/hospitality/requests',json=payload,headers=h);assert r.status_code==201,r.text
+    request_id=r.json()['request']['id']
+    assert client.post('/api/hospitality/requests/'+request_id+'/respond',json={'status':'DONE','response':'Your host will meet you at the entrance.'},headers=h).status_code==403
+    assert client.post('/api/hospitality/requests/'+request_id+'/respond',json={'status':'DONE','response':'Your host will meet you at the entrance.'},headers=oh).status_code==200
+    assert client.get('/api/hospitality/state',headers=other).json()['requests']==[]
+    assert client.get('/api/hospitality/state',headers=h).json()['requests'][0]['status']=='DONE'
+    path='/api/hospitality/stays/'+stay['id']+'/complete'
+    assert client.post(path,json={'authorized':True},headers=oh).status_code==409
+    with SessionLocal() as db:
+        saved=db.get(StayReservation,stay['id']);saved.check_in=str(date.today()-timedelta(days=2));saved.check_out=str(date.today());db.commit()
+    assert client.post(path,json={'authorized':True},headers=h).status_code==403
+    assert client.post(path,json={'authorized':True},headers=oh).status_code==200
+    assert client.get('/api/hospitality/state',headers=h).json()['loyalty']['points']==10
+    assert client.post('/api/hospitality/requests',json=payload,headers=h).status_code==409
+
+
+def test_staff_attendance_payroll_and_analytics_are_role_scoped(client):
+    from datetime import datetime,timedelta,timezone
+    h=auth(client);oh=auth(client,'ops');now=datetime.now(timezone.utc)
+    payload={'staff_name':'Test guide','job':'Meet arriving guests','starts_at':(now-timedelta(minutes=30)).isoformat(),'ends_at':(now+timedelta(hours=2)).isoformat(),'pay_minor':2000000,'currency':'TZS'}
+    assert client.post('/api/hospitality/shifts',json=payload,headers=h).status_code==403
+    r=client.post('/api/hospitality/shifts',json=payload,headers=oh);assert r.status_code==201,r.text
+    path='/api/hospitality/shifts/'+r.json()['shift']['id']+'/action'
+    assert client.post(path,json={'action':'pay_demo'},headers=oh).status_code==409
+    assert client.post(path,json={'action':'complete'},headers=oh).status_code==409
+    assert client.post(path,json={'action':'check_in'},headers=h).status_code==403
+    assert client.post(path,json={'action':'check_in'},headers=oh).status_code==200
+    assert client.post(path,json={'action':'complete'},headers=oh).status_code==200
+    paid=client.post(path,json={'action':'pay_demo'},headers=oh)
+    assert paid.status_code==200 and paid.json()['money_moved'] is False and paid.json()['shift']['payroll_status']=='PAID_DEMO'
+    own=client.get('/api/hospitality/state',headers=h).json();assert own['shifts']==[] and own['analytics'] is None
+    metrics=client.get('/api/hospitality/state',headers=oh).json()['analytics']
+    assert metrics['confirmed_room_nights']==0 and metrics['recorded_receipts']=={} and metrics['available_room_nights']==63
+
+
+def test_referral_signup_is_persisted_without_unearned_rewards(client,password_accounts):
+    from app.travel_models import LoyaltyAccount
+    a={'email':'referrer@example.test','password':'a-good-password-123','display_name':'Referrer'}
+    assert client.post('/api/auth/register',json=a).status_code==201
+    code=client.get('/api/hospitality/state').json()['loyalty']['referral_code']
+    assert client.post('/api/hospitality/loyalty/consent',json={'marketing_consent':True}).json()['messages_sent'] is False
+    friend={**a,'email':'friend@example.test','display_name':'Friend','referral_code':code}
+    assert client.post('/api/auth/register',json={**friend,'referral_code':'SF-0000000000'}).status_code==422
+    r=client.post('/api/auth/register',json=friend);assert r.status_code==201,r.text
+    friend_id=r.json()['user']['id']
+    with SessionLocal() as db:
+        account=db.scalar(select(LoyaltyAccount).where(LoyaltyAccount.traveler_id==friend_id));assert account.referred_by
+    loyalty=client.get('/api/hospitality/state').json()['loyalty']
+    assert loyalty['points']==0 and loyalty['completed_referrals']==0 and not loyalty['marketing_consent']
+
+
+def test_trip_tracking_requires_separate_consent_and_only_operations_can_watch(client):
+    import jwt
+    from datetime import datetime,timedelta,timezone
+    h=auth(client);oh=auth(client,'ops');provider=auth(client,'provider');other=additional_traveler()
+    legacy=fresh_fix(client,h)
+    assert client.post('/api/safety/location',json=legacy,headers=h).status_code==200
+    assert client.get('/api/safety/tracking',headers=oh).json()['travelers']==[]
+    lease=client.post('/api/safety/location/start',json={'authorized':True,'share_with_operations':True},headers=h).json()['sharing_id']
+    fix={**legacy,'sharing_id':lease}
+    assert client.post('/api/safety/location',json=legacy,headers=h).status_code==409
+    assert client.post('/api/safety/location',json=fix,headers=h).status_code==200
+    data=client.get('/api/safety/tracking',headers=oh).json()
+    assert len(data['travelers'])==1 and data['refresh_seconds']==5
+    shared=data['travelers'][0]
+    assert shared['location']['lat']==fix['lat'] and 'consent_key' not in shared['location']
+    assert set(shared['location'])=={'lat','lng','accuracy_m','captured_at','expires_at'}
+    for headers in [h,other,provider]:assert client.get('/api/safety/tracking',headers=headers).status_code==403
+    with SessionLocal() as db:
+        org=Organization(name='Separate organization');db.add(org);db.flush()
+        operator=User(organization_id=org.id,role='ops',display_name='Separate operator');db.add(operator);db.commit()
+        token=jwt.encode({'sub':operator.id,'exp':datetime.now(timezone.utc)+timedelta(hours=1),'iss':'safari-os-demo','aud':'safari-os'},settings.auth_secret,algorithm='HS256')
+    assert client.get('/api/safety/tracking',headers={'Authorization':'Bearer '+token}).json()['travelers']==[]
+    assert client.post('/api/safety/location/stop',json={'authorized':True},headers=h).status_code==200
+    assert client.get('/api/safety/tracking',headers=oh).json()['travelers']==[]
+
+
+def test_live_tracking_positions_advance_and_expired_fixes_are_hidden(client):
+    from datetime import datetime,timedelta,timezone
+    from app.travel_models import LiveLocation
+    h=auth(client);oh=auth(client,'ops')
+    fix=fresh_fix(client,h)
+    lease=client.post('/api/safety/location/start',json={'authorized':True,'share_with_operations':True},headers=h).json()['sharing_id']
+    fix={**fix,'sharing_id':lease,'captured_at':(datetime.now(timezone.utc)-timedelta(seconds=10)).isoformat()}
+    assert client.post('/api/safety/location',json=fix,headers=h).status_code==200
+    newer={**fix,'lat':-6.163,'captured_at':datetime.now(timezone.utc).isoformat()}
+    assert client.post('/api/safety/location',json=newer,headers=h).status_code==200
+    assert client.post('/api/safety/location',json=fix,headers=h).json()['location']['lat']==newer['lat']
+    assert client.get('/api/safety/tracking',headers=oh).json()['travelers'][0]['location']['lat']==newer['lat']
+    with SessionLocal() as db:
+        point=db.scalar(select(LiveLocation));point.expires_at=(datetime.now(timezone.utc)-timedelta(seconds=1)).isoformat();db.commit()
+    assert client.get('/api/safety/tracking',headers=oh).json()['travelers']==[]
+
+
+def test_tracking_migration_preserves_legacy_locations_without_expanding_consent(tmp_path):
+    from sqlalchemy import text,inspect
+    from app.db import make_engine
+    e=make_engine('sqlite:///'+(tmp_path/'legacy-tracking.db').as_posix())
+    with e.begin() as connection:
+        connection.execute(text('CREATE TABLE schema_versions (version INTEGER PRIMARY KEY, applied_at VARCHAR(40) NOT NULL)'))
+        for version in [1,4,5]:connection.execute(text("INSERT INTO schema_versions VALUES (:version,'2026-12-04')"),{'version':version})
+        connection.execute(text('CREATE TABLE traveler_location_shares (id VARCHAR(36) PRIMARY KEY, lat FLOAT)'))
+        connection.execute(text("INSERT INTO traveler_location_shares VALUES ('legacy',-6.162)"))
+    migrate(e);migrate(e)
+    with e.connect() as connection:
+        row=connection.execute(text('SELECT lat,trip_tracking FROM traveler_location_shares')).one()
+        assert row[0]==-6.162 and not row[1]
+        assert 'trip_tracking' in {c['name'] for c in inspect(connection).get_columns('traveler_location_shares')}
+    e.dispose()

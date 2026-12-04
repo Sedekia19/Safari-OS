@@ -20,10 +20,11 @@ import {
   RecoveryCard,
   RequestBox,
   Timeline,
+  JourneySwitcher,
 } from "./components";
 import JourneyMap from "./JourneyMap";
 import { money, time } from "./lib";
-import { tokenFor } from "./useSafari";
+import { useLocale } from "./Locale";
 export default function Demo({
   api,
   journey: j,
@@ -31,16 +32,14 @@ export default function Demo({
   setRequest,
   plan,
   booking,
+  navigate,
+  setSelected,
 }: TravelerProps) {
+  const { t } = useLocale();
   const { state } = api;
   const [providerId, setProviderId] = useState(""),
     [sms, setSms] = useState(""),
-    [reply, setReply] = useState(""),
-    [tab, setTab] = useState("sms"),
-    [ussd, setUssd] = useState(""),
-    [menu, setMenu] = useState(
-      "CON Welcome to SAFARI OS\n1. New requests\n2. Upcoming bookings\n3. Availability\n4. Earnings\n5. Language",
-    );
+    [reply, setReply] = useState("");
   const recoveries = state.recoveries.filter((r) => r.journey_id === j?.id),
     recovery = recoveries[0];
   const provider =
@@ -58,6 +57,10 @@ export default function Demo({
       (b) => b.provider_id === provider?.id && b.journey_id === j?.id,
     );
   const ref = b?.reference ?? "";
+  const currentBookings = state.bookings.filter(b => b.journey_id === j?.id);
+  const stepsDone = [!!j, currentBookings.length > 0, !!recovery || currentBookings.some(b => b.status === "CONFIRMED"), !!recovery, !!recovery && ["AWAITING_PROVIDER", "RECOVERED"].includes(recovery.status), recovery?.status === "RECOVERED"];
+  const recoverySeconds = recovery?.recovered_at && recovery.created_at ? Math.max(0, Math.round((Date.parse(recovery.recovered_at) - Date.parse(recovery.created_at)) / 1000)) : null;
+  const communitySpending = (state.payments ?? []).filter(p => p.booking_id && currentBookings.some(b => b.id === p.booking_id && state.providers.some(provider => provider.id === b.provider_id && provider.community_owned)) && ["SUCCEEDED", "SUCCEEDED_DEMO"].includes(p.status)).reduce((sum, p) => sum + p.amount_minor - (state.refunds ?? []).filter(r => r.payment_id === p.id && r.status === "CONFIRMED").reduce((n, r) => n + r.amount_minor, 0), 0);
   const send = async () => {
     if (!provider) return;
     const submitted = sms;
@@ -71,34 +74,6 @@ export default function Demo({
       setSms(current => current === submitted ? "" : current);
     }
   };
-  const sendUssd = async () => {
-    try {
-      const t = await tokenFor("ops");
-      const r = await fetch("/api/demo/ussd", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${t}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          provider_id: provider?.id,
-          text: ussd,
-          session_id: "web-" + provider?.id,
-        }),
-      });
-      const result = await r.json();
-      if (!r.ok)
-        throw new Error(
-          typeof result.detail === "string"
-            ? result.detail
-            : "USSD event failed.",
-        );
-      setMenu(result.response ?? result.menu ?? JSON.stringify(result));
-      await api.refresh();
-    } catch (e) {
-      api.setError(e instanceof Error ? e.message : "USSD unavailable.");
-    }
-  };
   return (
     <div className="demo-page">
       <div className="page-intro">
@@ -107,9 +82,9 @@ export default function Demo({
             <Radio size={14} />
             ONE NETWORK. EVERY PERSPECTIVE.
           </span>
-          <h1>Watch a journey keep working.</h1>
+          <h1>{t("Watch a journey keep working.", "Ona safari ikiendelea.")}</h1>
           <p>
-            Three experiences. One backend. You’re in control of every step.
+            {t("One traveler. A provider cancellation. A replacement you approve. Follow the evidence at every step.", "Msafiri mmoja. Mtoa huduma anaghairi. Unaidhinisha mbadala. Fuatilia ushahidi katika kila hatua.")}
           </p>
         </div>
         <span className="demo-mode">
@@ -117,22 +92,24 @@ export default function Demo({
           LOCAL DEMONSTRATION
         </span>
       </div>
+      {j && <JourneySwitcher journeys={state.journeys} id={j.id} change={setSelected} />}
       <div className="demo-steps">
         {[
-          "Plan your day",
-          "Request bookings",
-          "Provider YES",
-          "Provider CANCEL",
-          "Approve replacement",
-          "Replacement YES",
+          t("Plan your day", "Panga siku yako"),
+          t("Request bookings", "Omba nafasi"),
+          t("Provider YES", "Mtoa huduma anakubali"),
+          t("Provider CANCEL", "Mtoa huduma anaghairi"),
+          t("Approve replacement", "Idhinisha mbadala"),
+          t("Replacement YES", "Mbadala anakubali"),
         ].map((s, i) => (
-          <span key={s}>
-            <b>{i + 1}</b>
+          <span key={s} className={stepsDone[i] ? "step-complete" : ""}>
+            <b>{stepsDone[i] ? <Check size={13} /> : i + 1}</b>
             {s}
             {i < 5 && <ChevronRight size={13} />}
           </span>
         ))}
       </div>
+      {j && <div className="demo-proof" aria-live="polite"><div><small>{t("Budget remaining", "Bajeti iliyobaki")}</small><strong>{money(j.budget.remaining_minor, j.currency)}</strong><small>{t("Includes unreimbursed cancellation exposure", "Inajumuisha malipo yaliyoghairiwa ambayo hayajarejeshwa")}</small></div><div><small>{t("Cancellation to recovery", "Kutoka kughairiwa hadi kurekebishwa")}</small><strong>{recoverySeconds === null ? t("Not recovered yet", "Bado haijarekebishwa") : `${recoverySeconds}s`}</strong><small>{t("Measured until replacement provider acceptance", "Hupimwa hadi mtoa huduma mbadala akubali")}</small></div><div><small>{t("Community spending", "Malipo kwa jamii")}</small><strong>{money(communitySpending, j.currency)}</strong><small>{t("Recorded demo payments minus confirmed refunds", "Malipo ya mfano ukiondoa marejesho yaliyothibitishwa")}</small></div></div>}
       <div className="demo-grid">
         <section className="demo-pane">
           <div className="demo-pane-heading">
@@ -183,6 +160,7 @@ export default function Demo({
                 )}
                 <Timeline journey={j} recoveries={recoveries} compact />
                 <BudgetCard journey={j} />
+                <Button secondary onClick={() => navigate("payments")}>{t("Record a deposit / view receipts", "Rekodi amana / ona risiti")}</Button>
               </>
             )}
           </div>
@@ -222,21 +200,8 @@ export default function Demo({
                   <strong>SAFARI</strong>
                   <span>▮▮▮ ▰</span>
                 </div>
-                <div className="phone-tabs">
-                  <button
-                    className={tab === "sms" ? "active" : ""}
-                    onClick={() => setTab("sms")}
-                  >
-                    SMS
-                  </button>
-                  <button
-                    className={tab === "ussd" ? "active" : ""}
-                    onClick={() => setTab("ussd")}
-                  >
-                    USSD
-                  </button>
-                </div>
-                {tab === "sms" ? (
+                <div className="phone-tabs"><span>SMS</span></div>
+                {(
                   <>
                     <div className="sms-bubble">
                       {b ? (
@@ -300,27 +265,6 @@ export default function Demo({
                       </button>
                     </form>
                   </>
-                ) : (
-                  <>
-                    <div className="sms-bubble ussd-output">{menu}</div>
-                    <form
-                      className="sms-compose"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void sendUssd();
-                      }}
-                    >
-                      <label>
-                        Cumulative path
-                        <input
-                          value={ussd}
-                          onChange={(e) => setUssd(e.target.value)}
-                          placeholder="e.g. 1*1*1"
-                        />
-                      </label>
-                      <button className="button">Send local USSD event</button>
-                    </form>
-                  </>
                 )}
               </div>
               <div className="phone-dpad">
@@ -346,9 +290,7 @@ export default function Demo({
                   <button
                     key={k}
                     onClick={() =>
-                      tab === "sms"
-                        ? setSms((s) => s + k[0])
-                        : setUssd((s) => s + k[0])
+                      setSms((s) => s + k[0])
                     }
                   >
                     {k.split(" ")[0]}

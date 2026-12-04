@@ -1,6 +1,44 @@
 # Test results
 
-Release verification completed on 25 November 2026 against the final reconciled source. All telecom events in these checks were explicitly local or mocked. No network SMS or real payment was sent.
+## Hotel-first booking and independent pages - 4 December 2026
+
+The final frontend passed **57 tests**, lint, strict TypeScript and the production build. The backend remains unchanged since its **72-test** passing run above the earlier feature reports. Home now contains the introduction and destination discovery; Experiences has its own route. Guest services & rewards and Impact passport pages are removed from navigation and routing.
+
+Hotels & rooms groups inventory by provider ID, then displays only the selected property's rooms before booking review. Tests cover ownership grouping even with duplicate property names, inactive-room exclusion, availability-aware hotel prices and four unique JPEG property photographs. The hotel page and all four images returned HTTP 200. Current inventory contains four fictional properties and nine rooms/apartments. Photos are labeled samples. No real hotel inventory or browser interaction verification is claimed.
+
+The final production build transformed 2,013 modules: JavaScript 554.77 kB (gzip 172.02 kB), CSS 132.34 kB (gzip 25.89 kB). The existing nonfatal bundle-size warning remains. See [photo credits](image-credits.md) for the property image sources and [the current demonstration guide](hospitality-demo.md) for the hotel-first flow.
+
+## Optional trip tracking and navigation removal - 4 December 2026
+
+**72 backend tests and 53 frontend tests passed**, along with lint, strict TypeScript, production build and `git diff --check`. The new tests cover explicit trip-sharing consent, assistance-only exclusion, organization and role isolation, out-of-order position rejection, stopped/expired fixes, preservation of legacy consent during migration, no automatic geolocation request, repeated start, permission denial, stop during pending upload, late callback suppression, and truthful live/empty map rendering. Browser geolocation is simulated in unit tests; physical-device GPS, browser permission prompts and movement have not been tested interactively.
+
+The running API exposes the new tracking route and consent field. An unauthenticated tracking request returns 401; My journey, Safety and proxied health return 200. The local API was restarted to apply migration 6. The Impact passport route, navigation entry and component were removed, along with the sidebar workspace slogan. Earlier financial API records remain available to reconciliation; deleting historical financial data was not requested.
+
+Production bundle: 2,010 modules; JavaScript 554.21 kB (gzip 171.65 kB), CSS 130.33 kB (gzip 25.51 kB). The nonfatal bundle-size warning and existing Starlette/httpx deprecation warning remain. PostgreSQL row locking is implemented, but the new migration/flow has only been exercised against SQLite in this change. Tracking is foreground-only with short freshness limits and explicit stopping; no emergency dispatch is implied.
+
+## Rooms, unique photography and hospitality workflows - 4 December 2026
+
+The current build passed **69 backend tests and 46 frontend tests**, lint, strict TypeScript and the production build. New checks cover nightly room inventory and overlap rejection, idempotent reservations, both parties' sharing consent, approval-time capacity checks, scoped guest-service requests, completed-stay points, referral enrollment, workforce attendance and payroll authorization, separate deposits/refunds, fresh location leases, stop/logout revocation, incident privacy, expiring sourced advisories and forecast failure handling.
+
+The photo regression checks render the real room gallery, verify food-card image assignments, and read all 41 listing images. All are JPEGs larger than 10 KB, with **41 distinct file hashes**, so renamed duplicate pictures cannot pass. There are 19 experience, 13 editorial/event and 9 room listings. The 33 newly downloaded photos each returned HTTP 200 and `image/jpeg` from the running web server. The room, places and guest-service routes and proxied API health returned HTTP 200. The current 71-route OpenAPI export contains no USSD endpoints. The live database contains the new room, workforce and loyalty tables.
+
+Production build: 2,006 modules, JavaScript 550.99 kB (gzip 170.18 kB), CSS 127.88 kB (gzip 25.02 kB). Vite reports a nonfatal bundle-size warning. The backend emits a Starlette/httpx deprecation warning. Lint and `git diff --check` passed. [Photo inspection sheet](evidence/listing-photo-contact-sheet.jpg) records the 33 new images inspected for subject relevance; [credits and licenses](image-credits.md) identify all sources.
+
+Interactive browser verification was unavailable: Computer Use stopped because it could not confidently determine the current browser URL on Windows. No claims are made about browser interaction, geolocation permission, native notification delivery or responsive visual verification for these new screens. HTML rendering, image inspection, HTTP smoke checks and automated domain tests complement the build checks. Live M-Pesa, external accommodation inventory, actual emergency dispatch, official automated advisory feeds and network SMS were not exercised. Location is foreground-only with two-minute expiry. The new PostgreSQL migration has not been rerun against a real PostgreSQL instance.
+
+Earlier reports below are historical and do not describe the current feature boundaries. Use [the current hospitality demonstration guide](hospitality-demo.md) for implemented features and production dependencies.
+
+## Authentication and USSD removal ? 4 December 2026
+
+The current build passed **59 backend tests and 44 frontend tests**, strict TypeScript, lint and the production build. Coverage includes password hashing, email normalization, cookie sessions, sign-out revocation, expiry, cross-account booking isolation, blocked role escalation, origin checks, sign-in throttling, session restoration and role-aware recovery controls. USSD routes are absent from the OpenAPI schema and return 404. The running API returns 401 for an unauthenticated session and 403 for shared demo sign-in in local mode. Browser visual inspection remains unavailable.
+
+The following booking/deposit report is historical evidence from before authentication replaced shared browser identities and USSD was removed.
+
+The booking/deposit upgrade was verified on 4 December 2026: **57 backend tests, 39 frontend tests, lint, strict TypeScript and the production build passed**. New coverage includes direct reservation capacity and replay protection, structured preference binding, deposits and overpayment rejection, receipt authorization, separate refund approval, net community spending, reminder deduplication, English/Kiswahili guest USSD booking, bilingual booking controls, and demo-session renewal after an API restart.
+
+Live local checks returned HTTP 200 for the web application, payments route and updated frontend module. API health through the web proxy returned `ok`; the provider catalog returned 21 fictional records and the guest USSD endpoint returned a Kiswahili destination menu. Browser access was unavailable, so the new screens were checked through server rendering and build validation, without visual browser inspection. No live M-Pesa, telecom, external identity, or new PostgreSQL verification was performed.
+
+The earlier release verification below was completed on 25 November 2026. Its Chrome and PostgreSQL results are historical evidence and were not rerun for the new features. All telecom events in these checks were explicitly local or mocked. No network SMS or real payment was sent.
 
 ## Executed checks
 

@@ -23,6 +23,20 @@ class User(Record, Base):
     provider_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
 
+class UserCredential(Record, Base):
+    __tablename__ = 'user_credentials'
+    user_id: Mapped[str] = mapped_column(ForeignKey('users.id'), unique=True)
+    email: Mapped[str] = mapped_column(String(254), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(300))
+
+
+class LoginSession(Record, Base):
+    __tablename__ = 'login_sessions'
+    user_id: Mapped[str] = mapped_column(ForeignKey('users.id'), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[str] = mapped_column(String(40))
+
+
 class TravelerProfile(Record, Base):
     __tablename__ = 'traveler_profiles'
     user_id: Mapped[str] = mapped_column(ForeignKey('users.id'), unique=True)
@@ -216,16 +230,6 @@ class Callback(Record, Base):
     external_id: Mapped[str] = mapped_column(String(200), unique=True)
     fingerprint: Mapped[str] = mapped_column(String(64))
     result: Mapped[dict] = mapped_column(JSON)
-
-
-class USSDSession(Record, Base):
-    __tablename__ = 'ussd_sessions'
-    session_id: Mapped[str] = mapped_column(String(120), unique=True)
-    provider_id: Mapped[str] = mapped_column(ForeignKey('provider_profiles.id'))
-    text: Mapped[str] = mapped_column(String(300), default='')
-    language: Mapped[str] = mapped_column(String(8), default='en')
-    booking_ids: Mapped[list] = mapped_column(JSON, default=list)
-    response: Mapped[str] = mapped_column(Text, default='')
 
 
 class Payment(Record, Base):

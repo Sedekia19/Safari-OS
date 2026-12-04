@@ -507,30 +507,32 @@ def incoming_sms(db,phone,text,external_id,mode='local'):
     record(db,Callback(external_id=key,fingerprint=fingerprint,result=response))
     return response
 
-def pay_demo(db,user,booking_id,idempotency_key):
+def pay_demo(db,user,booking_id,idempotency_key,amount_minor=None):
     if not settings.demo_mode:raise HTTPException(403,'Demo payments are disabled in production')
-    booking=db.get(Booking,booking_id)
+    booking=db.scalar(select(Booking).where(Booking.id==booking_id).with_for_update())
     if not booking:raise HTTPException(404,'Booking not found')
     journey=db.get(Journey,booking.journey_id);traveler_only(user,journey)
     existing=db.scalar(select(Payment).where(Payment.idempotency_key==idempotency_key))
     if existing:
-        if existing.booking_id!=booking.id:raise HTTPException(409,'Payment key already belongs to a different booking')
+        if existing.booking_id!=booking.id or (amount_minor is not None and existing.amount_minor!=amount_minor):raise HTTPException(409,'Payment key already belongs to a different booking or amount')
         return existing
     if booking.status not in {'CONFIRMED','COMPLETED'}:raise HTTPException(409,'Only a provider-confirmed booking may receive a demo payment record')
-    if db.scalar(select(Payment).where(Payment.booking_id==booking.id,Payment.status.in_(['SUCCEEDED','SUCCEEDED_DEMO']))):
-        raise HTTPException(409,'Booking already has a recorded payment')
-    payment=record(db,Payment(journey_id=journey.id,booking_id=booking.id,amount_minor=booking.cost_minor,currency=booking.currency,
+    paid=sum(p.amount_minor for p in db.scalars(select(Payment).where(Payment.booking_id==booking.id,Payment.status.in_(['SUCCEEDED','SUCCEEDED_DEMO']))))
+    outstanding=booking.cost_minor-paid
+    amount=outstanding if amount_minor is None else amount_minor
+    if amount<=0 or amount>outstanding:raise HTTPException(409,'Payment exceeds the outstanding booking balance or booking is already paid')
+    payment=record(db,Payment(journey_id=journey.id,booking_id=booking.id,amount_minor=amount,currency=booking.currency,
         status='SUCCEEDED_DEMO',mode='demo',reference='DEMO-'+secrets.token_hex(5).upper(),idempotency_key=idempotency_key))
     from .models import Impact
-    record(db,Impact(payment_id=payment.id,provider_id=booking.provider_id,journey_id=journey.id,amount_minor=booking.cost_minor,currency=booking.currency,is_demo=True))
+    record(db,Impact(payment_id=payment.id,provider_id=booking.provider_id,journey_id=journey.id,amount_minor=amount,currency=booking.currency,is_demo=True))
     audit(db,user,'demo_payment.record',payment.id)
     emit(db,journey.organization_id,'Demo ledger entry recorded','Simulated payment only. No real money moved.',journey_id=journey.id,kind='payment',actor=user.id)
     return payment
 
-def create_journey(db,user,request):
+def create_journey(db,user,request,preferences=None):
     """Search complete database-backed combinations; hard constraints precede score."""
     require_role(user,'traveler')
-    prefs=extract_preferences(request)
+    prefs=preferences or extract_preferences(request)
     if date.fromisoformat(prefs.date)<date.today():raise HTTPException(422,'Travel date cannot be in the past')
     start=at_minute(prefs.date,prefs.start_minute);deadline=start+timedelta(minutes=prefs.duration_minutes)
     categories=list(dict.fromkeys(prefs.interests))
